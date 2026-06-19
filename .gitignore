@@ -1,0 +1,11 @@
+# Environment / secrets
+.env
+.env.*
+*.env
+
+# Claude Code (local settings, project state)
+.claude/
+
+# Python bytecode cache
+__pycache__/
+*.py[cod]
