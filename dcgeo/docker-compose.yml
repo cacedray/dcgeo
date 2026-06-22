@@ -1,0 +1,20 @@
+# Bring up the API:           docker compose up dcgeo
+# One-off learn/find/init:    docker compose run --rm dcgeo find 1.2.3.4
+#
+# Put the input dumps in ./dumps (or set DUMPS=/path) and the state DB persists
+# in ./data across restarts.
+services:
+  dcgeo:
+    build: .
+    volumes:
+      - ./data:/data
+      - ${DUMPS:-./dumps}:/dumps:ro
+    environment:
+      DCGEO_DATA: /data
+      DCGEO_PEERINGDB: /dumps/peeringdb.json.bz2
+      DCGEO_AIRPORTS: /dumps/airports.dat
+      DCGEO_ATLAS: /dumps/traceroute.bz2
+      DCGEO_IPINFO: /dumps/ipinfo.json.gz
+    ports:
+      - "8080:8080"
+    command: ["serve", "--host", "0.0.0.0", "--port", "8080"]

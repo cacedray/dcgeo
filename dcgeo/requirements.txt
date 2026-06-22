@@ -1,0 +1,5 @@
+# The core (init / learn / find / stats) runs on the Python standard library only.
+# These are optional extras:
+fastapi>=0.110      # only needed for `dcgeo serve`
+uvicorn>=0.29       # only needed for `dcgeo serve`
+# pytricia          # optional: faster in-memory prefix matching (phase 4)

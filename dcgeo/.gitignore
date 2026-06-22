@@ -1,0 +1,8 @@
+# Persistent state + inputs are not committed.
+data/
+dumps/
+*.db
+*.db-wal
+*.db-shm
+__pycache__/
+*.py[cod]
