@@ -1,9 +1,13 @@
-"""Registered-domain extraction (a small public-suffix heuristic).
+"""hostname -> the OPERATOR who named it (the registered domain).
 
-Per-operator naming rules are keyed by the registered domain (the operator),
-because naming conventions are consistent *within* a domain. A full PSL is
-overkill here; this covers the common multi-level suffixes that show up in
-traceroute rDNS.
+"ae-1-3502.ear2.amsterdam1.level3.net" was named by whoever owns "level3.net".
+Naming conventions are consistent within one operator, so both the rule miner
+(learn/rules.py) and the template miner (learn/templates.py) group hostnames
+by this registered domain.
+
+A full Public Suffix List would be the textbook answer; this small table of
+the multi-level suffixes that actually occur in traceroute reverse-DNS covers
+the same ground without a dependency ("bt.example.co.uk" -> "example.co.uk").
 """
 from __future__ import annotations
 
@@ -17,6 +21,7 @@ TWO_LEVEL = {
 
 
 def registered_domain(hostname: str) -> str:
+    """The last two labels — or three when the last two are a public suffix."""
     parts = hostname.lower().rstrip(".").split(".")
     if len(parts) < 2:
         return hostname.lower()

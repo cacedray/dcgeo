@@ -1,25 +1,37 @@
-"""dcgeo -- a learning datacenter-geolocation engine.
+"""dcgeo — a learning datacenter-geolocation engine.
 
-A fresh, self-contained rebuild of the dcgeo pipeline as a *system* rather than
-a batch of scripts. Two things it does:
+The question it answers: "WHERE is this IP / hostname?" — as a city/metro
+verdict with a calibrated probability and an evidence trail, built by fusing
+every available signal (IXP membership, reverse-DNS naming, known locations,
+learned per-operator naming rules).
 
-    learn   ingest millions of traceroutes (or the already-analyzed CSVs) into a
-            persistent SQLite corpus + reference tables. The more you feed it,
-            the better it gets (cached prefixes, later: learned operator rules).
-    find    answer "where is this IP / hostname?" with a *scored* verdict and an
-            evidence trail, by fusing every available signal.
+Two halves:
+    learn   pour data in (PeeringDB, traceroute dumps, IPinfo) — it
+            accumulates in one SQLite file and every later answer gets better.
+    find    ask questions and read the evidence.
 
-State lives in one SQLite file so the container restarts instantly. Run it as a
-CLI (`python -m dcgeo find 1.2.3.4`) or as an HTTP API (`python -m dcgeo serve`).
+THE MAP — where things happen:
 
-Build order (each phase is additive, foundation first):
-    1. foundation  -- corpus DB, references (PeeringDB/IXP/facilities), IXP +
-                      basic DNS + IPinfo-seed signals, fusion scorer, CLI/API   <-- now
-    2. dns upgrade -- expanded tokenizer + multi-gazetteer decoder (GeoNames,
-                      UN/LOCODE, CLLI, IATA metro), calibrated weights
-    3. learning    -- AI-learned per-operator naming conventions, validated
-                      against the IXP/IPinfo anchors
-    4. ip-side     -- BGP-origin->facility, neighbour /24 borrow, RTT
+    cli.py        every command (parse args, dispatch — no logic)
+    config.py     every path and tunable, env-overridable
+    candidate.py  the one data shape all signals emit
+    api.py        optional HTTP wrapper (FastAPI)
+
+    store/        WHAT IT REMEMBERS   SQLite schema + connection + helpers
+    ingest/       GETTING DATA IN     dump discovery/picker, Atlas parsing,
+                                      zdns reverse-DNS, PeeringDB, IPinfo
+    hostname/     READING A HOSTNAME  tokenizer, gazetteer, code decoders,
+                                      operator extraction, structural parts,
+                                      the `explain` microscope
+    learn/        LEARNED KNOWLEDGE   per-operator rules (miner + LLM
+                                      proposers), naming templates
+    locate/       EVIDENCE -> VERDICT the signals and the fusion scorer
+    report/       HUMAN OUTPUT        info, stats, bench, run reports,
+                                      operator cards
+
+Start with:  python -m dcgeo info        (what is configured / reachable?)
+Then:        python -m dcgeo --help      (every command)
+Docs:        README.md · USAGE.md · HOW_IT_WORKS.md · OVERVIEW.md
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

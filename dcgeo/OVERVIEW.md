@@ -158,19 +158,21 @@ trust each one.
 
 ---
 
-## 6. Module map
+## 6. Module map (one folder per responsibility)
 
-| File | Responsibility |
+| Where | Responsibility |
 |---|---|
-| `tokenize.py` | split hostname → token tiers (full / windows) |
-| `decode.py` | pattern decoders (CLLI, region, metro, country) + reference tables |
-| `gazetteer.py` | lookup tables: facility cities, IATA, optional GeoNames/LOCODE |
-| `resolve.py` | token → located Candidate (shared by signal + rules) |
-| `rules.py` | mine → validate → store → apply per-operator rules |
-| `llm.py` | Aleph-style LLM rule proposer (`claude-opus-4-8`) |
-| `signals.py` | the three signal extractors (`from_ixp/from_dns/from_ipinfo`) |
-| `scoring.py` | **fusion scorer** (noisy-OR, conflicts) |
-| `references.py` | build facility / ixp_prefix from PeeringDB |
-| `ingest.py` / `pipeline.py` | corpus ingest + full comparison run |
+| `hostname/tokenize.py` | split hostname → token tiers (full / windows) |
+| `hostname/decode.py` | pattern decoders (CLLI, region, metro, country) |
+| `hostname/gazetteer.py` | lookup tables: facility cities (+ joined forms), IATA, optional GeoNames/LOCODE |
+| `hostname/places.py` | token → located Candidate (shared by signal + rules) |
+| `hostname/parts.py` + `explain.py` | structural meanings (interface/role/ASN/…) + the `explain` command |
+| `learn/rules.py` | mine → validate → store → apply per-operator rules |
+| `learn/templates.py` | per-operator naming templates (hostname grammar) |
+| `learn/llm.py` | Aleph-style LLM proposers: Claude (`claude-opus-4-8`) + local Ollama (`qwen3:8b`) |
+| `locate/signals.py` | the three signal extractors (`from_ixp/from_dns/from_ipinfo`) |
+| `locate/scoring.py` | **fusion scorer** (noisy-OR, conflicts, deterministic ties) |
+| `ingest/` | dump picker, Atlas parser, zdns PTR, PeeringDB, IPinfo, corpus |
+| `store/` | SQLite schema + connection + LPM helpers |
+| `report/` | `info` / `stats` / `bench` / `run` reports / `operator` cards |
 | `cli.py` / `api.py` | command-line + FastAPI surface |
-```

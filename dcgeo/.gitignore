@@ -6,3 +6,6 @@ dumps/
 *.db-shm
 __pycache__/
 *.py[cod]
+
+# Generated output: reports + resolution caches (out/ is recreated on demand).
+out/

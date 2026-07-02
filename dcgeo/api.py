@@ -1,18 +1,25 @@
-"""Optional HTTP API so dcgeo can be spoken to over the network.
+"""Optional HTTP API — the same answers over the network.
 
-Requires `pip install fastapi uvicorn`. The CLI works without these; the API is
-purely additive. A fresh connection per request keeps it safe under SQLite WAL.
+Needs `pip install fastapi uvicorn`; the CLI never does. One fresh SQLite
+connection per request keeps it safe under WAL (readers don't block writers).
+
+    GET /health           liveness + table counts
+    GET /find/{target}    the scored verdict (same JSON as `find`)
+    GET /explain/{host}   the label-by-label reading (same as `explain --json`)
 """
 from __future__ import annotations
 
-from . import db as dbm
-from .cli import locate
+from .locate import locate
+from .store import db as dbm
 
 
 def build_app():
     from fastapi import FastAPI
 
-    app = FastAPI(title="dcgeo", version="0.1.0")
+    from . import __version__
+    from .hostname import explain as ex
+
+    app = FastAPI(title="dcgeo", version=__version__)
 
     @app.get("/health")
     def health():
@@ -21,6 +28,10 @@ def build_app():
     @app.get("/find/{target}")
     def find(target: str):
         return locate(dbm.connect(), target)
+
+    @app.get("/explain/{hostname}")
+    def explain(hostname: str, ip: str | None = None):
+        return ex.explain(dbm.connect(), hostname, ip=ip)
 
     return app
 

@@ -1,0 +1,144 @@
+-- dcgeo state schema (SQLite). Applied on every connect; every statement is
+-- CREATE IF NOT EXISTS, so re-applying is always safe (no migration step).
+--
+-- IP-range tables store the range as two fixed-width big-endian BLOBs
+-- (4 bytes for IPv4, 16 for IPv6). Byte-wise BLOB comparison then equals
+-- numeric comparison, so longest-prefix match works for IPv6 too (a 64-bit
+-- INTEGER column could not hold an IPv6 address).
+
+-- Small key/value bookkeeping ('initialized', 'last_learn', ...).
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT
+);
+
+-- THE CORPUS: every IP ever seen, with its most recent reverse-DNS hostname.
+-- Doubles as the resolution cache: an IP that already has a hostname is not
+-- sent to the resolver again.
+CREATE TABLE IF NOT EXISTS observation (
+    ip         TEXT PRIMARY KEY,
+    version    INTEGER NOT NULL,       -- 4 or 6
+    hostname   TEXT,                   -- PTR name, NULL if none / not resolved yet
+    seen_count INTEGER NOT NULL DEFAULT 1,
+    sources    TEXT,                   -- where the sighting came from (atlas/csv/run)
+    first_seen TEXT,
+    last_seen  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_obs_host ON observation(hostname);
+
+-- REFERENCE: IXP peering-LAN prefixes from PeeringDB. An IP inside one of
+-- these ranges is almost certainly at that exchange's metro (weight 0.90).
+CREATE TABLE IF NOT EXISTS ixp_prefix (
+    start     BLOB NOT NULL,
+    end       BLOB NOT NULL,
+    version   INTEGER NOT NULL,
+    prefixlen INTEGER NOT NULL,
+    ix_id     INTEGER,
+    ix_name   TEXT,
+    city      TEXT,
+    country   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_ixp ON ixp_prefix(version, start);
+
+-- REFERENCE: PeeringDB datacenters (building-level coordinates) — the answer
+-- set for the eventual "which facility?" goal — and which ASN is present in
+-- which facility (netfac), plus the ASN -> operator-name map (network).
+CREATE TABLE IF NOT EXISTS facility (
+    fac_id  INTEGER PRIMARY KEY,
+    name    TEXT,
+    city    TEXT,
+    country TEXT,
+    lat     REAL,
+    lon     REAL
+);
+CREATE TABLE IF NOT EXISTS netfac (
+    asn    INTEGER NOT NULL,
+    fac_id INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_netfac_asn ON netfac(asn);
+CREATE TABLE IF NOT EXISTS network (
+    asn  INTEGER PRIMARY KEY,
+    name TEXT
+);
+
+-- REFERENCE: the gazetteer — hostname token -> known place. Built by
+-- hostname/gazetteer.py from facility cities + airport codes (+ optional
+-- GeoNames / UN-LOCODE files).
+CREATE TABLE IF NOT EXISTS gazetteer (
+    token      TEXT NOT NULL,
+    type       TEXT NOT NULL,     -- dns_city / dns_airport / dns_clli / dns_locode
+    city       TEXT,
+    country    TEXT,
+    lat        REAL,
+    lon        REAL,
+    population INTEGER DEFAULT 0,
+    weight     REAL DEFAULT 0.5
+);
+CREATE INDEX IF NOT EXISTS idx_gaz_token ON gazetteer(token);
+
+-- TRUTH/ANCHOR: known location for an exact IP (seeded from IPinfo). Kept
+-- separate from prefix_location so hundreds of thousands of exact points
+-- stay an O(1) primary-key lookup and never slow the range scan down.
+CREATE TABLE IF NOT EXISTS ip_location (
+    ip         TEXT PRIMARY KEY,
+    version    INTEGER NOT NULL,
+    city       TEXT,
+    country    TEXT,
+    lat        REAL,
+    lon        REAL,
+    source     TEXT,
+    confidence REAL DEFAULT 0.85
+);
+
+-- TRUTH/ANCHOR: known location for an IP RANGE (IPinfo CIDRs, learned prefixes).
+CREATE TABLE IF NOT EXISTS prefix_location (
+    start      BLOB NOT NULL,
+    end        BLOB NOT NULL,
+    version    INTEGER NOT NULL,
+    prefixlen  INTEGER NOT NULL,
+    city       TEXT,
+    country    TEXT,
+    lat        REAL,
+    lon        REAL,
+    source     TEXT,
+    confidence REAL DEFAULT 0.85
+);
+CREATE INDEX IF NOT EXISTS idx_ploc ON prefix_location(version, start);
+
+-- LEARNED: one naming rule per operator domain — "the geo hint lives in the
+-- part this regex captures, and it is of this type". Mined by learn/rules.py
+-- (algorithmic or LLM-proposed), validated against anchors before storing.
+CREATE TABLE IF NOT EXISTS operator_rule (
+    domain    TEXT NOT NULL,        -- registered domain, e.g. level3.net
+    regex     TEXT NOT NULL,        -- must capture a named group (?P<geo>...)
+    field     INTEGER,              -- label index the hint lives in (0 = leftmost)
+    hint_type TEXT,                 -- clli / iata / metro / region / city / ...
+    accuracy  REAL,                 -- share of anchored hosts the rule reproduced
+    samples   INTEGER,              -- how many anchored hosts it was checked on
+    created   TEXT,
+    PRIMARY KEY (domain, regex)
+);
+
+-- LEARNED: how each operator STRUCTURES its hostnames — digit runs replaced
+-- by '#', e.g. "ae-#-#.ear#.amsterdam#". Mined by learn/templates.py; feeds
+-- the `operator` command and gives the LLM proposer cheap context.
+CREATE TABLE IF NOT EXISTS naming_template (
+    domain   TEXT NOT NULL,
+    template TEXT NOT NULL,
+    count    INTEGER,               -- hosts matching this template
+    example  TEXT,                  -- one real hostname that produced it
+    created  TEXT,
+    PRIMARY KEY (domain, template)
+);
+
+-- HISTORY: one row per `run` (end-to-end evaluation), so reports can be
+-- found and compared later (`stats` shows the recent ones).
+CREATE TABLE IF NOT EXISTS run_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    started     TEXT,
+    finished    TEXT,
+    dump        TEXT,
+    args        TEXT,               -- the run's parameters, as JSON
+    report_path TEXT,
+    summary     TEXT                -- headline numbers, as JSON
+);

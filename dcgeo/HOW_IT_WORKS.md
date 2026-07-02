@@ -59,7 +59,7 @@ signal produced it, so adding a new signal is just "write one `from_*` function.
 
 ---
 
-## 3. The three signals (`signals.py`)
+## 3. The three signals (`locate/signals.py`)
 
 | Signal | How it places a hop | Prior weight |
 |---|---|---|
@@ -71,7 +71,7 @@ signal produced it, so adding a new signal is just "write one `from_*` function.
 
 ## 4. The DNS signal in detail
 
-### 4a. Tokenizer (`tokenize.py`) — over-generate, let the scorer decide
+### 4a. Tokenizer (`hostname/tokenize.py`) — over-generate, let the scorer decide
 The hostname is lowercased, split on `.` then `-`, and `[a-z]+` runs are pulled into
 **two tiers**:
 
@@ -88,30 +88,30 @@ baseline. The `full` tier reproduces it; `windows` is the new, additive capabili
 
 | Source | Meaning | Weight | Produced by |
 |---|---|---|---|
-| `operator_rule` | learned per-operator naming rule | 0.85 | `rules.py` |
-| `dns_clli` | 6-char CLLI code (`bstnma`→Boston, MA) | 0.80 | `decode.py` |
-| `dns_locode` | UN/LOCODE 5-char (if dataset present) | 0.80 | `gazetteer.py` |
-| `dns_airport` | IATA code of a facility city | 0.62 | `gazetteer.py` |
-| `dns_city` | city-name word | 0.55 | `gazetteer.py` |
-| `dns_metro` | IATA metro code (`lon`, `par`, `nyc`) | 0.48 | `decode.py` |
-| `dns_region` | region/state code (`nsw`, `tas`) | 0.45 | `decode.py` |
-| `dns_country` | bare 2-letter country code — consistency only | 0.25 | `decode.py` |
+| `operator_rule` | learned per-operator naming rule | 0.85 | `learn/rules.py` |
+| `dns_clli` | 6-char CLLI code (`bstnma`→Boston, MA) | 0.80 | `hostname/decode.py` |
+| `dns_locode` | UN/LOCODE 5-char (if dataset present) | 0.80 | `hostname/gazetteer.py` |
+| `dns_airport` | IATA code of a facility city | 0.62 | `hostname/gazetteer.py` |
+| `dns_city` | city-name word | 0.55 | `hostname/gazetteer.py` |
+| `dns_metro` | IATA metro code (`lon`, `par`, `nyc`) | 0.48 | `hostname/decode.py` |
+| `dns_region` | region/state code (`nsw`, `tas`) | 0.45 | `hostname/decode.py` |
+| `dns_country` | bare 2-letter country code — consistency only | 0.25 | `hostname/decode.py` |
 
 (`dns_airport_other` at 0.30 exists for the optional "all airports" mode.) Weights
 under 0.5 (metro/region/country) **cannot place a hop on their own** — they only
 matter when something else corroborates them.
 
-### 4c. Operator rules (`rules.py`) — the learned part
+### 4c. Operator rules (`learn/rules.py`) — the learned part
 Group hosts by registered domain (`domains.py`), find the label + hint-type whose
 decoding most often reproduces a confident anchor (IPinfo/IXP), store a regex, apply
 it at high weight. A rule also **disambiguates** — e.g. a Telstra rule that knows
 `tas` is the *state* Tasmania suppresses the spurious "Tashkent airport" reading.
-Proposals come from the algorithmic miner **or** the LLM (`llm.py`,
+Proposals come from the algorithmic miner **or** an LLM (`learn/llm.py` — Claude or local Ollama,
 `claude-opus-4-8`); **both are validated against the anchors before storing.**
 
 ---
 
-## 5. The fusion scorer (`scoring.py`)
+## 5. The fusion scorer (`locate/scoring.py`)
 
 Combine agreeing evidence so confidence **compounds**, and surface disagreement
 instead of hiding it.
@@ -133,23 +133,31 @@ instead of hiding it.
 
 ---
 
-## 6. Module map
+## 6. Module map (one folder per responsibility)
 
-| File | Responsibility | Status |
+| Where | Responsibility | Status |
 |---|---|---|
-| `config.py` | env-overridable paths + signal priors | ✅ |
-| `db.py` + `schema.sql` | SQLite state, v4/v6 longest-prefix match | ✅ |
-| `ingest.py` | grow corpus from CSVs / raw dumps (+ zdns rDNS) | ✅ |
-| `references.py` | build `facility` / `ixp_prefix` from PeeringDB | ✅ |
-| `gazetteer.py` | token → city/airport lookup table (+ opt. GeoNames/LOCODE) | ✅ |
-| `tokenize.py` | hostname → token tiers (full / windows) | ✅ |
-| `decode.py` | pattern decoders (CLLI, region, metro, country) | ✅ |
-| `resolve.py` | token → located Candidate (shared by signal + rules) | ✅ |
-| `signals.py` | the signal extractors (`from_ixp/from_dns/from_ipinfo`) | ✅ (3 of N) |
-| `rules.py` | mine → validate → store → apply per-operator rules | ✅ |
-| `llm.py` | LLM rule proposer (`claude-opus-4-8`, validated downstream) | ✅ |
-| `scoring.py` | fusion scorer (noisy-OR, conflicts) | ✅ |
-| `pipeline.py` | end-to-end `run` (ingest → resolve → mine → eval) | ✅ |
+| `config.py` | every path + tunable, env-overridable | ✅ |
+| `candidate.py` | the one data shape all signals emit | ✅ |
+| `store/` (`db.py`, `schema.sql`) | SQLite state, v4/v6 longest-prefix match | ✅ |
+| `ingest/dumps.py` | dump discovery + interactive picker | ✅ |
+| `ingest/atlas.py` + `ingest/ptr.py` | Atlas parsing + zdns bulk reverse-DNS (in-package) | ✅ |
+| `ingest/peeringdb.py` | build `facility`/`network`/`netfac`/`ixp_prefix` | ✅ |
+| `ingest/ipinfo.py` | stream the IPinfo dump → `ip_location` | ✅ |
+| `ingest/corpus.py` | `learn` bodies: CSV seeding + traceroute ingest | ✅ |
+| `hostname/tokenize.py` | hostname → token tiers (full / windows) | ✅ |
+| `hostname/gazetteer.py` | token → city/airport lookup (+ joined cities, opt. GeoNames/LOCODE) | ✅ |
+| `hostname/decode.py` | pattern decoders (CLLI, region, metro, country) | ✅ |
+| `hostname/places.py` | token → located Candidate (shared by signal + rules) | ✅ |
+| `hostname/parts.py` | structural label meanings (interface/role/access/ASN/embedded IP) | ✅ |
+| `hostname/explain.py` | the `explain` microscope (label-by-label reading) | ✅ |
+| `learn/rules.py` | mine → validate → store → apply per-operator rules | ✅ |
+| `learn/templates.py` | per-operator naming templates (hostname grammar) | ✅ |
+| `learn/llm.py` | LLM proposers: Claude API + local Ollama, validated downstream | ✅ |
+| `locate/signals.py` | the signal extractors (`from_ixp/from_dns/from_ipinfo`) | ✅ (3 of N) |
+| `locate/scoring.py` | fusion scorer (noisy-OR, conflicts, deterministic ties) | ✅ |
+| `report/run.py` | end-to-end `run` → long report + run_log | ✅ |
+| `report/info.py` / `stats.py` / `bench.py` / `operator.py` | the reporting commands | ✅ |
 | `cli.py` / `api.py` | command-line + FastAPI surface | ✅ |
 
 ---
@@ -166,15 +174,28 @@ metro, country-code consistency), confidence-calibrated fusion weights, and the
 `bench` command for honest A/B vs the old behaviour.
 
 ### ✅ Phase 3 — learning
-AI-learned per-operator naming conventions: `learn-rules` with both the algorithmic
-miner and the `--llm` proposer, validated against the IXP/IPinfo anchors, stored in
-`operator_rule`, applied at high weight in the DNS signal.
+AI-learned per-operator naming conventions: `learn-rules` with the algorithmic
+miner and TWO `--llm` proposers (Claude API and a free local model via Ollama,
+default `qwen3:8b`), all validated against the IXP/IPinfo anchors, stored in
+`operator_rule`, applied at high weight in the DNS signal. Plus the structural
+side: per-operator **naming templates** (`learn/templates.py`, shown by
+`operator <domain>`) and the **`explain`** command that reads one hostname
+label by label (geo + interface + role + ASN + embedded IP).
+
+### ✅ 0.2.0 overhaul (2026-07)
+One folder per responsibility (`store/ ingest/ hostname/ learn/ locate/
+report/`), the package made self-contained (Atlas parsing + zdns calling moved
+in — the Docker image can now learn), reports under `out/reports/` with
+timestamped names + a `run_log` table, `info` and a deep `stats`, dump
+discovery + picker (`dumps`, path-less `learn`/`run`), and a determinism fix:
+scoring ties no longer depend on the process hash seed, so `bench` numbers
+are reproducible run-to-run.
 
 ### ⛔ Phase 4 — IP-side signals & rigor (NOT yet implemented — the current frontier)
 - **New signals:** BGP-origin → facility, neighbour /24 "borrow", RTT-based bounds.
   *(Priors `asn_facility=0.55` and `neighbor=0.45` are already reserved in
   `config.py`, but there are no `from_asn_facility` / `from_neighbor` extractors in
-  `signals.py` yet — they're placeholders.)*
+  `locate/signals.py` yet — they're placeholders.)*
 - **Full IPinfo CIDR import** into `prefix_location` (today IPinfo truth is mainly
   exact-IP points seeded during ingest/run).
 - **Destination / last-hop datacenter resolution** — going from city all the way to

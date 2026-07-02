@@ -1,8 +1,15 @@
-"""Build the reference tables from the local PeeringDB JSON dump.
+"""Build the reference tables from a PeeringDB dump.
 
-Compact, self-contained re-implementation of the joins the existing
-ixp_prefix_match / peeringDB_tokenize modules do, so the container needs only
-this folder. Populates: facility, netfac, ixp_prefix.
+PeeringDB is the industry's self-registered directory of datacenters,
+exchanges and networks. One dump file fills four tables:
+
+    facility    every datacenter: name, city, building coordinates
+    netfac      which ASN is present in which facility
+    network     ASN -> operator name (lets `explain` say who AS5511 is)
+    ixp_prefix  every exchange's peering-LAN prefix + its metro — the
+                strongest geolocation signal we have
+
+Rebuilding is idempotent: tables are cleared and refilled from the dump.
 """
 from __future__ import annotations
 
@@ -10,17 +17,19 @@ import bz2
 import json
 from pathlib import Path
 
-from . import config, db as dbm
+from .. import config
+from ..store import db as dbm
 
 
 def _load(path: Path) -> dict:
+    """The dump is one big JSON object: {table: {"data": [rows]}, ...}."""
     open_fn = bz2.open if path.suffix == ".bz2" else open
     with open_fn(path, "rt", encoding="utf-8") as fh:
         dump = json.load(fh)
     return {t: blk["data"] for t, blk in dump.items()}
 
 
-def build_peeringdb(conn, path: Path | None = None) -> dict:
+def build(conn, path: Path | None = None) -> dict:
     data = _load(Path(path or config.PEERINGDB))
 
     conn.execute("DELETE FROM facility")
@@ -30,12 +39,20 @@ def build_peeringdb(conn, path: Path | None = None) -> dict:
         [(f["id"], f.get("name"), f.get("city"), f.get("country"),
           f.get("latitude"), f.get("longitude")) for f in data.get("fac", [])])
 
-    conn.execute("DELETE FROM netfac")
+    # networks (ASN -> name) + which facility each ASN is present in
+    conn.execute("DELETE FROM network")
     nets = {n["id"]: n for n in data.get("net", [])}
+    conn.executemany(
+        "INSERT OR REPLACE INTO network(asn,name) VALUES (?,?)",
+        [(n["asn"], n.get("name")) for n in nets.values() if n.get("asn")])
+
+    conn.execute("DELETE FROM netfac")
     nf = [(nets[r["net_id"]]["asn"], r["fac_id"]) for r in data.get("netfac", [])
           if r.get("status", "ok") == "ok" and r["net_id"] in nets]
     conn.executemany("INSERT INTO netfac(asn,fac_id) VALUES (?,?)", nf)
 
+    # exchange peering-LAN prefixes: ixpfx -> (via ixlan) -> ix gives each
+    # prefix its exchange's name, city and country
     conn.execute("DELETE FROM ixp_prefix")
     ixlan_to_ix = {l["id"]: l["ix_id"] for l in data.get("ixlan", [])}
     ix_by_id = {x["id"]: x for x in data.get("ix", [])}
@@ -57,5 +74,5 @@ def build_peeringdb(conn, path: Path | None = None) -> dict:
         "country) VALUES (?,?,?,?,?,?,?,?)", ixp)
 
     conn.commit()
-    return {"facility": len(data.get("fac", [])), "netfac": len(nf),
-            "ixp_prefix": len(ixp)}
+    return {"facility": len(data.get("fac", [])), "network": len(nets),
+            "netfac": len(nf), "ixp_prefix": len(ixp)}

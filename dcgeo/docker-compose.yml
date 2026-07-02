@@ -11,6 +11,7 @@ services:
       - ${DUMPS:-./dumps}:/dumps:ro
     environment:
       DCGEO_DATA: /data
+      DCGEO_DUMP_DIRS: /dumps
       DCGEO_PEERINGDB: /dumps/peeringdb.json.bz2
       DCGEO_AIRPORTS: /dumps/airports.dat
       DCGEO_ATLAS: /dumps/traceroute.bz2

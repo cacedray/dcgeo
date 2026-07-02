@@ -1,202 +1,236 @@
 # dcgeo — How to Use It
 
 A practical command reference. dcgeo is one Python package you drive from the
-command line (`python -m dcgeo <command>`) or over HTTP (`serve`). All state lives
-in a single SQLite file, so you build it up once and then query it instantly.
+command line (`python -m dcgeo <command>`, run from the **`dcgeo/`**
+directory) or over HTTP (`serve`). All state lives in a single SQLite file
+(`dcgeo/data/dcgeo.db`), so you build it up once and then query it instantly.
 
-Run everything from the **`dcgeo/` directory** (the package is `dcgeo/dcgeo`).
+Global flag: `--db PATH` (before the command) points every command at a
+different state file — handy for experiments that must not touch the corpus:
+`python -m dcgeo --db test.db learn-rules --llm ollama`.
 
 ---
 
 ## 0. The mental model
 
-There are two halves:
+- **learn** — pour data in (PeeringDB references, traceroute dumps, analyzed
+  CSVs). Everything accumulates in the DB; more data ⇒ better answers.
+- **find** — ask *"where is this IP / hostname?"* → a scored verdict with an
+  evidence trail. **explain** shows the full reading behind it.
 
-- **learn** — pour data in (PeeringDB references, traceroute dumps, analyzed CSVs).
-  It accumulates in the DB. More data ⇒ better answers.
-- **find** — ask *"where is this IP / hostname?"* and get a **scored verdict** with
-  an evidence trail.
-
-The DB (`dcgeo/data/dcgeo.db`) is also the **resolution cache**: re-feeding a dump
-only resolves IPs that don't already have a hostname, so repeated ingests are cheap.
+The DB is also the **resolution cache**: re-feeding a dump only resolves IPs
+that don't have a hostname yet, so repeated ingests are cheap.
 
 ---
 
-## 1. First-time setup
+## 1. First contact on a machine
 
 ```powershell
-# from dcgeo/
-python -m dcgeo init
+python -m dcgeo info
 ```
 
-`init` builds the **reference tables** (PeeringDB facilities + IXP peering-LAN
-prefixes) and the **gazetteer** (facility-city names + their IATA codes). It needs
-the PeeringDB dump; the path is in `config.py` or override with `DCGEO_PEERINGDB`.
+`info` tells you what is configured and what actually works right now: DB
+size and contents, whether the PeeringDB/IPinfo/traceroute inputs exist,
+whether Docker+zdns can resolve, whether Ollama/Claude are available for
+`--llm`, and the signal priors. Fix what it flags before running anything big.
 
-Check it worked:
+Then build the references:
 
 ```powershell
-python -m dcgeo stats        # row counts per table
+python -m dcgeo init          # PeeringDB facilities/exchanges/ASNs + gazetteer
+python -m dcgeo stats         # confirm what the corpus holds
 ```
 
 ---
 
-## 2. Growing the corpus (`learn`)
+## 2. Finding and choosing dumps (`dumps`, and pickers everywhere)
 
 ```powershell
-# seed from the already-analyzed CSVs (out/analyze_hops.csv, out/hop_tokens.csv)
-python -m dcgeo learn csv
-python -m dcgeo learn csv path\to\some_hops.csv      # or a specific file
-
-# ingest a raw Atlas traceroute dump: parse hops + reverse-DNS them via zdns
-python -m dcgeo learn traceroutes C:\path\traceroute.bz2 --limit 100000
+python -m dcgeo dumps               # every dump file dcgeo can see, newest first
+python -m dcgeo dumps traceroute    # just one kind
 ```
 
-`learn traceroutes` flags:
+Search locations: your **Downloads** folder and `dcgeo/data/dumps` by default;
+add more with `DCGEO_DUMP_DIRS` (`;`-separated). **You rarely need to type a
+path**: `learn traceroutes` and `run` without a path open a numbered menu
+(Enter = newest). In scripts/pipes they take the newest automatically and say
+so.
+
+---
+
+## 3. Growing the corpus (`learn`)
+
+```powershell
+python -m dcgeo learn traceroutes                     # pick dump from the menu
+python -m dcgeo learn traceroutes D:\dump.bz2 --limit 100000
+python -m dcgeo learn csv                             # seed from legacy CSVs
+```
+
+Flags for `traceroutes`:
 - `--limit N` — stop after N traceroutes (0 = whole dump).
-- `--no-resolve` — store bare hop IPs only, skip the zdns reverse-DNS step.
-- `--reresolve` — re-resolve every hop IP even if it already has a hostname
-  (PTRs change over time). Default only resolves IPs still missing a hostname.
+- `--no-resolve` — store bare hop IPs, skip reverse-DNS entirely.
+- `--reresolve` — re-resolve every hop IP in the dump (PTRs change over time);
+  default resolves only IPs that still lack a hostname.
 
-> Reverse-DNS uses the **same zdns Docker resolver** the old pipeline uses
-> (`atlas_tokenize.resolve_ptr_zdns`, image `zdns-bp`). If you see
-> *"zdns returned 0 hostnames"*, Docker isn't running or the `zdns-bp` image isn't
-> built — bare IPs get stored and you can re-run `learn` later to fill hostnames.
-> Override the resolver with `ZDNS_CMD` / `ZDNS_NAMESERVERS` (see §6).
-
----
-
-## 3. Mining per-operator naming rules (`learn-rules`)
-
-Operators name their routers consistently *within their own domain*. This step
-learns one rule per operator ("the geo hint lives in label N and is of type X"),
-**validates** it against the IPinfo/IXP anchors, and stores the survivors.
-
-```powershell
-python -m dcgeo learn-rules                  # algorithmic miner, no API key needed
-python -m dcgeo learn-rules --llm            # Claude proposes; the data still validates
-```
-
-Flags: `--min-hosts 20` (min anchored hosts per operator to bother mining),
-`--min-acc 0.7` (min validated accuracy to keep a rule). `--llm` needs
-`pip install anthropic` and `ANTHROPIC_API_KEY`; without it the algorithmic miner
-runs (always available). Either way, **the model only proposes — the data decides.**
+> Reverse-DNS runs through **zdns** (Docker image `zdns-bp`, see
+> `zdns/README.md`; override with `ZDNS_CMD` / `ZDNS_NAMESERVERS`). If you see
+> *"zdns returned 0 hostnames"*, Docker is down or the image missing — bare
+> IPs are stored, re-run `learn` later to fill hostnames in.
 
 ---
 
-## 4. Asking questions (`find`)
+## 4. Learning operator naming (`learn-rules`, `operator`)
 
 ```powershell
-python -m dcgeo find 80.81.192.1                  # by IP
-python -m dcgeo find te0.fra03.example.net        # by hostname
+python -m dcgeo learn-rules                  # algorithmic miner (no LLM)
+python -m dcgeo learn-rules --llm            # LLM proposer (auto: claude, else ollama)
+python -m dcgeo learn-rules --llm ollama     # force the free local model
+python -m dcgeo learn-rules --llm claude     # force the Anthropic API
 ```
 
-Prints a JSON verdict:
+Per qualifying operator this stores: the **geo rule** (validated ≥ `--min-acc`
+on ≥5 anchored hosts — hosts whose true location IPinfo knows) and refreshes
+the **naming templates** for every operator with ≥50 hostnames. Flags:
+`--min-hosts 20` (anchored hosts needed to mine an operator), `--min-acc 0.7`.
+
+- `--llm claude` needs `pip install anthropic` + `ANTHROPIC_API_KEY`
+  (model: `DCGEO_LLM_MODEL`, default `claude-opus-4-8`).
+- `--llm ollama` needs a running [Ollama](https://ollama.com) and
+  `ollama pull qwen3:8b` (model: `DCGEO_OLLAMA_MODEL`). Free and offline.
+- Proposals from either are **validated against the anchors before storing** —
+  the model proposes, the data decides.
+
+Inspect what was learned about one operator:
+
+```powershell
+python -m dcgeo operator telstra.net
+```
+
+→ hosts held, naming templates (their hostname grammar), the stored rule and
+its validated accuracy, which hint types fire, sample hostnames.
+
+---
+
+## 5. Asking questions (`find`, `explain`)
+
+```powershell
+python -m dcgeo find 80.81.192.1
+python -m dcgeo find te0.fra03.example.net
+```
 
 ```json
 {
   "located": true, "city": "Frankfurt", "country": "DE",
-  "probability": 0.985, "radius_km": 25,
-  "sources": ["dns_airport", "ipinfo", "ixp"],
+  "probability": 0.9, "radius_km": 25,
+  "sources": ["ixp"],
+  "fusion": {"weights": {"ixp": 0.9}, "country_boosters": 0,
+             "formula": "p = 1 - (1-0.90) = 0.900"},
   "conflicts": [],
   "evidence": [{"source": "ixp", "city": "Frankfurt", "detail": "DE-CIX Frankfurt"}]
 }
 ```
 
-- `probability` — calibrated confidence (0–1). This is the number to threshold on.
-- `sources` — which signals fired.
-- `conflicts` — runner-up cities, so an Amsterdam-vs-Moscow split is *visible*, not
-  silently resolved.
-- `evidence` — per-token detail of what produced the verdict.
+- `probability` — the number to threshold on (calibrated: see `bench`).
+- `conflicts` — runner-up places, so disagreement is visible.
+- `fusion` — the exact noisy-OR arithmetic that produced the number.
+
+The **rDNS microscope** — read a hostname label by label:
+
+```powershell
+python -m dcgeo explain ae-1-3502.ear2.amsterdam1.level3.net
+python -m dcgeo explain cpe-1-120-255-254.tb03.tas.asp.telstra.net --ip 1.120.255.254
+python -m dcgeo explain <host> --llm      # + local-model gloss per label
+python -m dcgeo explain <host> --json     # machine-readable
+```
+
+Shows per label: geo readings (same lookups the real signal uses), interface
+type (`ae` = aggregated bundle), router role (`ear` = edge aggregation
+router), access/assignment (`dsl`, `static`, `pool`), services, AS references
+(named via PeeringDB), embedded IPs, and the fused verdict with its formula.
+`--ip` enables the IXP signal and the embedded-own-IP check.
 
 ---
 
-## 5. Measuring quality
+## 6. Measuring quality (`bench`, `run`)
 
 ### `bench` — the DNS signal in isolation
-Scores the DNS signal alone against seeded IPinfo truth (IPinfo is excluded from
-the verdict, so it's honest), reporting accuracy at confidence thresholds.
+IPinfo is **excluded from the verdict** and used only as the answer key, so
+the score is honest. Deterministic: identical numbers on every run.
 
 ```powershell
-python -m dcgeo bench --sample 30000           # current (phase-2) behaviour
-python -m dcgeo bench --sample 30000 --legacy  # phase-1 behaviour, same DB (before/after)
+python -m dcgeo bench --sample 30000
+python -m dcgeo bench --sample 30000 --legacy   # first-generation tokenizer (A/B)
 ```
 
-Flags: `--sample N` (rows to test), `--legacy` (old conservative tokenizer, city/
-airport only — for A/B), `--min-p` (lowest threshold to report).
-
-### `run` — the whole system, end-to-end (the head-to-head with the old pipeline)
-Ingests a raw dump, resolves PTRs, mines rules, and scores the **combined**
-(IXP + DNS + rules) system against the **held-out** IPinfo dump as ground truth.
-This is the standalone analogue of the old `analyze.py`.
+### `run` — the whole system, end-to-end
+Ingest a raw dump → resolve → mine rules+templates → score **ixp+dns+rules**
+against held-out IPinfo → write the long report.
 
 ```powershell
-python -m dcgeo run --dump C:\path\traceroute.bz2          # whole dump
-python -m dcgeo run 100000 --dump C:\path\traceroute.bz2   # first 100k traceroutes
+python -m dcgeo run                       # dump picked from the menu
+python -m dcgeo run 100000 --dump D:\dump.bz2
 ```
 
-Writes `dcgeo/out/run_report.txt` — the accuracy-by-confidence table
-(coverage / city ok / country ok / median km at p≥0.0, 0.5, 0.7). Useful flags:
-`--fresh` (re-resolve, ignore cache), `--ipinfo-limit N` (smoke-test the IPinfo
-pass), `--allow-empty` (don't abort if rDNS yields nothing).
+Output: `dcgeo/out/reports/run_<dump>_<timestamp>.txt` (+ `.json` summary,
++ `latest.txt` copy, + a `run_log` row shown by `stats`). Sections: input,
+reverse-DNS + top operators, ground truth, learned rules, accuracy by
+confidence, evidence-combination table, top predicted metros, confident-but-
+wrong samples. Flags: `--fresh` (ignore the resolution cache),
+`--ipinfo-limit N` (smoke-test the 800 MB IPinfo pass), `--allow-empty`,
+`--min-hosts`, `--min-acc`. Resolution caches live in `out/cache/` keyed by
+**dump name + limit**.
 
 ---
 
-## 6. Configuration (env vars)
+## 7. Corpus insight (`stats`)
 
-Every input path is environment-overridable so the same package runs locally and
-in the container with no code change (see `config.py`):
+```powershell
+python -m dcgeo stats             # human-readable
+python -m dcgeo stats --json      # machine-readable
+python -m dcgeo stats --top 30    # bigger top-N tables
+```
 
-| Var | What |
-|---|---|
-| `DCGEO_DB` / `DCGEO_DATA` | state DB path / writable data dir |
-| `DCGEO_PEERINGDB` | PeeringDB dump (`.json.bz2`) |
-| `DCGEO_AIRPORTS` | OpenFlights `airports.dat` |
-| `DCGEO_ATLAS` | default traceroute dump |
-| `DCGEO_IPINFO` | IPinfo location dump (ground truth) |
-| `DCGEO_GEONAMES` / `DCGEO_LOCODE` | optional phase-2 gazetteer sources (loaded only if present) |
-| `DCGEO_ALL_AIRPORTS=1` | index every airport (higher recall, lower precision) |
-| `DCGEO_LLM_MODEL` | LLM model for `--llm` (default `claude-opus-4-8`) |
-| `ANTHROPIC_API_KEY` | required for `learn-rules --llm` |
-| `ZDNS_CMD` / `ZDNS_NAMESERVERS` / `ZDNS_THREADS` / `ZDNS_RETRIES` | reverse-DNS resolver control |
-
-The CLI also takes a global `--db PATH` to point at a different DB file.
+Covers: corpus size + rDNS coverage + v4/v6 split, top operators, gazetteer
+composition, truth anchors, learned rules (count/avg accuracy/top), naming
+templates, recent runs with report paths.
 
 ---
 
-## 7. HTTP API (`serve`)
+## 8. HTTP API (`serve`)
 
 ```powershell
 python -m dcgeo serve --port 8080      # needs: pip install fastapi uvicorn
-# then:
 curl localhost:8080/find/80.81.192.1
+curl localhost:8080/explain/ae-1.ear2.amsterdam1.level3.net
 curl localhost:8080/health
 ```
 
-The API is purely additive — the CLI works without FastAPI installed.
-
 ---
 
-## 8. Container
+## 9. Environment variables
 
-```bash
-cd dcgeo/dcgeo
-docker build -t dcgeo .
-# put peeringdb.json.bz2, airports.dat, traceroute.bz2, ipinfo.json.gz in ./dumps
-docker compose run --rm dcgeo init
-docker compose run --rm dcgeo learn csv /dumps/analyze_hops.csv
-docker compose up dcgeo                 # HTTP API on :8080
-```
+| Var | What |
+|---|---|
+| `DCGEO_DB` / `DCGEO_DATA` / `DCGEO_OUT` | state DB / data dir / reports+cache dir |
+| `DCGEO_PEERINGDB` / `DCGEO_AIRPORTS` / `DCGEO_ATLAS` / `DCGEO_IPINFO` | input dump paths |
+| `DCGEO_DUMP_DIRS` | extra dirs for the dump picker (`;`-separated) |
+| `DCGEO_GEONAMES` / `DCGEO_LOCODE` | optional gazetteer sources (auto-loaded if present) |
+| `DCGEO_ALL_AIRPORTS=1` | index every airport (recall↑ precision↓) |
+| `DCGEO_LLM_MODEL` | Claude model for `--llm claude` (default `claude-opus-4-8`) |
+| `DCGEO_OLLAMA_URL` / `DCGEO_OLLAMA_MODEL` | local LLM (defaults `localhost:11434` / `qwen3:8b`) |
+| `ANTHROPIC_API_KEY` | required for `--llm claude` |
+| `ZDNS_CMD` / `ZDNS_NAMESERVERS` / `ZDNS_THREADS` / `ZDNS_RETRIES` | reverse-DNS resolver control |
 
 ---
 
 ## Typical end-to-end session
 
 ```powershell
-python -m dcgeo init                                   # references + gazetteer
-python -m dcgeo learn traceroutes DUMP.bz2 --limit 1e6 # corpus + rDNS
-python -m dcgeo learn-rules                             # per-operator rules
-python -m dcgeo bench --sample 30000                   # how good is DNS alone?
-python -m dcgeo run --dump DUMP.bz2                    # full system vs IPinfo
-python -m dcgeo find te0.fra03.example.net             # ask it something
+python -m dcgeo info                       # will this machine work?
+python -m dcgeo init                       # references + gazetteer
+python -m dcgeo learn traceroutes          # pick a dump, ingest + resolve
+python -m dcgeo learn-rules --llm ollama   # learn operator naming, locally
+python -m dcgeo bench --sample 30000       # how good is DNS alone?
+python -m dcgeo run                        # full system vs IPinfo → report
+python -m dcgeo explain <some hostname>    # read one name end to end
 ```

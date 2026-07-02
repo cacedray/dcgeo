@@ -1,35 +1,27 @@
-"""Pattern decoders + embedded reference data for hostname geo-hints.
+"""Pattern decoders: geo hints that follow a CODE SYSTEM instead of a name.
 
-The gazetteer handles *lookup-table* hints (city names, airport/metro codes).
-This module handles *pattern* hints that can't be pre-enumerated:
+The gazetteer (gazetteer.py) answers "is this token a known place name or
+airport code?" by table lookup. This module answers "does this token FOLLOW A
+PATTERN that encodes a place?" — things you cannot fully pre-list:
 
-    CLLI-style codes   "bstnma" -> Boston, MA   ("bstn" city + "ma" state)
-    region/state codes "tas"    -> Tasmania, AU
-    country codes      "de"     -> DE            (consistency only, never alone)
+    CLLI-style codes   "bstnma" -> Boston + Massachusetts  (4-char city
+                       abbreviation + 2-char US state / CA province; the
+                       naming system US carriers like Verizon and AT&T use)
+    region codes       "nsw" -> New South Wales, "tas" -> Tasmania
+    IATA metro codes   "lon" -> London, "nyc" -> New York (metro codes are
+                       NOT in airports.dat — they name the whole city area)
+    country codes      "de" -> Germany (used only to corroborate, never to
+                       place a hop by itself — see the weight in config)
 
-These are exactly the signals the old exact-set tokenizer threw away. Decoders
-are conservative: a code only fires when its shape is unambiguous (a 6-char CLLI
-ending in a real US/CA state, a distinctive 3-letter region code, etc.).
+Each decoder is deliberately conservative: it only fires when the token's
+shape is unambiguous. Guessing here would poison the fusion scorer upstream.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from .. import config
+from ..candidate import Candidate
 
-from . import config
-
-
-@dataclass
-class Cand:
-    city: str
-    country: str
-    lat: float | None
-    lon: float | None
-    source: str
-    weight: float
-    detail: str = ""
-
-
-# --- US states + DC (approx centroids) ---------------------------------------
+# --- US states + DC (approximate centroids, for distance checks) -------------
 US_STATES = {
     "al": ("Alabama", 32.8, -86.8), "ak": ("Alaska", 64.2, -149.5),
     "az": ("Arizona", 34.2, -111.7), "ar": ("Arkansas", 34.9, -92.4),
@@ -66,7 +58,8 @@ CA_PROV = {
     "pe": ("Prince Edward Island", 46.4, -63.2), "qc": ("Quebec", 52.0, -72.0),
     "sk": ("Saskatchewan", 54.0, -106.0), "yt": ("Yukon", 64.3, -135.0),
 }
-# Distinctive (>=3-letter) region codes only -- 2-letter AU codes collide too much.
+# Only region codes of 3+ letters — 2-letter Australian codes ("sa", "wa")
+# collide with too many other meanings to be usable.
 REGION_CODES = {
     "nsw": ("New South Wales", "AU", -32.0, 147.0),
     "vic": ("Victoria", "AU", -37.0, 144.5),
@@ -76,7 +69,9 @@ REGION_CODES = {
     "sgp": ("Singapore", "SG", 1.35, 103.8),
 }
 
-# IATA *metropolitan* codes (not airport rows in OpenFlights -> missing before).
+# IATA METROPOLITAN codes. These name a whole city area, not one airport, so
+# they never appear in airports.dat — without this table "lon" and "nyc" would
+# be invisible.
 IATA_METRO = {
     "lon": ("London", "GB", 51.5, -0.13), "par": ("Paris", "FR", 48.85, 2.35),
     "nyc": ("New York", "US", 40.7, -74.0), "mil": ("Milan", "IT", 45.46, 9.19),
@@ -88,8 +83,9 @@ IATA_METRO = {
     "sel": ("Seoul", "KR", 37.57, 126.98), "sto": ("Stockholm", "SE", 59.33, 18.07),
 }
 
-# Common carrier CLLI city abbreviations (first 4-6 chars). High-value: Verizon,
-# AT&T etc. name interfaces this way and the old vocab decoded none of them.
+# CLLI city abbreviations we recognize (the first 4 chars of a 6-char code).
+# US/CA carriers name router sites this way; none of these were readable
+# before this table existed.
 CLLI_CITY = {
     "bstn": ("Boston", "US"), "nwrk": ("Newark", "US"), "nycm": ("New York", "US"),
     "phla": ("Philadelphia", "US"), "wash": ("Washington", "US"),
@@ -105,7 +101,7 @@ CLLI_CITY = {
     "tor": ("Toronto", "CA"), "mtrl": ("Montreal", "CA"), "vanc": ("Vancouver", "CA"),
 }
 
-# ISO 3166-1 alpha-2 (validation set for the consistency-only country signal).
+# All ISO 3166-1 alpha-2 country codes (to validate the 2-letter country hint).
 COUNTRY_CODES = frozenset("""
 ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm
 bn bo bq br bs bt bv bw by bz ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx
@@ -120,36 +116,46 @@ ws ye yt za zm zw
 """.split())
 
 
-def decode_token(token: str) -> list[Cand]:
-    """Return geo Candidates a single token decodes to (may be empty)."""
-    out: list[Cand] = []
+def decode_token(token: str) -> list[Candidate]:
+    """All the coded-place readings of one token (often empty, sometimes
+    several — a token can be both a metro code and a region code; the fusion
+    scorer sorts out which reading wins)."""
+    out: list[Candidate] = []
     t = token.lower()
     P = config.PRIORS
 
-    # IATA metro code
+    # IATA metro code ("lon", "par", "nyc")
     if t in IATA_METRO:
         city, cc, lat, lon = IATA_METRO[t]
-        out.append(Cand(city, cc, lat, lon, "dns_metro", P["dns_metro"], t))
+        out.append(Candidate(city, cc, lat, lon, "dns_metro", P["dns_metro"], t))
 
-    # distinctive region/state code
+    # distinctive region/state code ("nsw", "tas")
     if t in REGION_CODES:
         name, cc, lat, lon = REGION_CODES[t]
-        out.append(Cand(name, cc, lat, lon, "dns_region", P.get("dns_region", 0.55), t))
+        out.append(Candidate(name, cc, lat, lon, "dns_region", P.get("dns_region", 0.55), t))
 
-    # CLLI-style: 6 chars, head is a *known* city abbrev, tail is the US/CA state.
-    # We deliberately do NOT decode unknown heads from the state suffix alone --
-    # countless 6-char tokens end in a valid 2-letter state code by chance.
+    # CLLI-style: exactly 6 letters = KNOWN city abbreviation + US/CA state.
+    # We refuse to decode unknown 4-char heads just because the tail looks
+    # like a state — countless 6-letter words end in "ma" or "ny" by chance.
     if len(t) == 6 and t.isalpha():
         head, tail = t[:4], t[4:6]
         if head in CLLI_CITY:
             city, cc = CLLI_CITY[head]
             st = US_STATES.get(tail) or CA_PROV.get(tail)
             lat, lon = (st[1], st[2]) if st else (None, None)
-            out.append(Cand(city, cc, lat, lon, "dns_clli", P["dns_clli"], t))
+            out.append(Candidate(city, cc, lat, lon, "dns_clli", P["dns_clli"], t))
 
-    # bare country code -- consistency only (no city, low weight)
-    if len(t) == 2 and t in COUNTRY_CODES:
-        out.append(Cand("", t.upper(), None, None, "dns_country",
-                        P.get("dns_country", 0.30), t))
+    # bare country code — corroboration only (no city, lowest weight).
+    # A few 2-letter codes are skipped because in ROUTER names their network
+    # meaning towers over the country reading: bb=backbone (vs Barbados),
+    # gw=gateway (vs Guinea-Bissau), cr=core router (vs Costa Rica). Codes
+    # that double as common ccTLDs (br, pe, ar, mx) stay — the TLD label is
+    # a genuine country hint.
+    if len(t) == 2 and t in COUNTRY_CODES and t not in _NETWORK_WORDS:
+        out.append(Candidate("", t.upper(), None, None, "dns_country",
+                             P.get("dns_country", 0.30), t))
 
     return out
+
+
+_NETWORK_WORDS = frozenset({"bb", "gw", "cr"})

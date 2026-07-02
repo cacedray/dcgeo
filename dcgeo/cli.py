@@ -1,54 +1,36 @@
-"""Command-line interface -- how you speak to dcgeo.
+"""The command line — every way you can talk to dcgeo.
 
-    python -m dcgeo init                     build references + gazetteer
-    python -m dcgeo learn csv                seed from the analyzed CSVs
-    python -m dcgeo learn traceroutes D --limit 100000
-    python -m dcgeo find 1.2.3.4             scored verdict for an IP
-    python -m dcgeo find host.example.net    ... or a hostname
-    python -m dcgeo stats
-    python -m dcgeo serve                    HTTP API on :8080
+This file only PARSES arguments and dispatches; the actual work lives in the
+package the command belongs to (see the map in __init__.py):
+
+    setting up      init, info, dumps
+    growing         learn csv|traceroutes, learn-rules
+    asking          find, explain, operator, stats
+    evaluating      run, bench
+    serving         serve
+
+Every command shares --db (an alternative state-DB path).
 """
 from __future__ import annotations
 
 import argparse
-import ipaddress
 import json
 import sys
 from pathlib import Path
 
-from . import config, db as dbm, gazetteer, ingest, references, rules, scoring, signals
+from . import config
+from .store import db as dbm
 
 
-def _resolve_target(conn, target: str):
-    """Return (ip, hostname). Accepts an IP or a hostname; consults the corpus."""
-    try:
-        ipaddress.ip_address(target)
-    except ValueError:
-        row = conn.execute("SELECT ip FROM observation WHERE hostname=? LIMIT 1",
-                           (target,)).fetchone()
-        return (row["ip"] if row else None), target
-    row = conn.execute("SELECT hostname FROM observation WHERE ip=?",
-                       (target,)).fetchone()
-    return target, (row["hostname"] if row else None)
-
-
-def locate(conn, target: str, use=("ixp", "ipinfo", "dns")) -> dict:
-    ip, host = _resolve_target(conn, target)
-    cands = []
-    if ip and "ixp" in use:
-        cands += signals.from_ixp(conn, ip)
-    if ip and "ipinfo" in use:
-        cands += signals.from_ipinfo(conn, ip)
-    if "dns" in use:
-        cands += signals.from_dns(conn, host)
-    verdict = scoring.fuse(cands)
-    verdict.update(query=target, ip=ip, hostname=host)
-    return verdict
-
-
+# ----------------------------------------------------------------------
+# command bodies (thin — they call into the real modules)
+# ----------------------------------------------------------------------
 def cmd_init(conn, args):
+    """Build the reference tables (PeeringDB) + the gazetteer."""
+    from .hostname import gazetteer
+    from .ingest import peeringdb
     if config.PEERINGDB.exists():
-        print(f"peeringdb: {references.build_peeringdb(conn)}", file=sys.stderr)
+        print(f"peeringdb: {peeringdb.build(conn)}", file=sys.stderr)
     else:
         print(f"! PeeringDB dump not found: {config.PEERINGDB}", file=sys.stderr)
     print(f"gazetteer: {gazetteer.build(conn)} rows", file=sys.stderr)
@@ -57,17 +39,20 @@ def cmd_init(conn, args):
 
 
 def cmd_learn(conn, args):
+    from .ingest import corpus, dumps
     if args.kind == "csv":
-        paths = [Path(args.path)] if args.path else [p for p in config.SEED_CSVS if p.exists()]
+        paths = [Path(args.path)] if args.path else [p for p in config.SEED_CSVS
+                                                     if p.exists()]
         if not paths:
             print("no CSV given and no seed CSVs found", file=sys.stderr)
         for p in paths:
             print(f"ingesting {p} ...", file=sys.stderr)
-            print(f"  {ingest.ingest_csv(conn, p):,} observations", file=sys.stderr)
+            print(f"  {corpus.ingest_csv(conn, p):,} observations", file=sys.stderr)
     else:
-        p = Path(args.path or config.ATLAS_DUMP)
+        # no path? offer the discovered dumps instead of demanding one
+        p = Path(args.path) if args.path else dumps.pick("traceroute")
         print(f"ingesting traceroutes {p} (limit {args.limit}) ...", file=sys.stderr)
-        tr, seen, resolved = ingest.ingest_traceroutes(
+        tr, seen, resolved = corpus.ingest_traceroutes(
             conn, p, args.limit, resolve=args.resolve, reresolve=args.reresolve)
         print(f"  {tr:,} traceroutes, {seen:,} hop observations, "
               f"{resolved:,} newly resolved", file=sys.stderr)
@@ -76,98 +61,78 @@ def cmd_learn(conn, args):
 
 
 def cmd_learn_rules(conn, args):
-    """Mine + validate + store per-operator naming rules. --llm uses Claude to
-    propose rules (needs `pip install anthropic` + ANTHROPIC_API_KEY); otherwise
-    the algorithmic miner proposes them. Both are validated against the anchors."""
+    """Mine + validate + store per-operator naming rules (and templates).
+
+    Proposers: the algorithmic miner (default, no dependencies), or an LLM
+    with --llm [claude|ollama] — 'claude' uses the Anthropic API, 'ollama' a
+    free local model; bare --llm picks whichever is available. Either way the
+    proposals are validated against the anchors before storing.
+    """
+    from .learn import llm, rules, templates
     propose = None
-    if args.llm:
-        from . import llm
-        if not llm.available():
-            raise SystemExit("--llm needs `pip install anthropic` and ANTHROPIC_API_KEY")
-        propose = llm.propose_rules
-        print(f"proposing rules with {llm.LLM_MODEL}", file=sys.stderr)
+    if args.llm is not None:
+        provider = llm.pick_provider(args.llm)
+        model = config.LLM_MODEL if provider == "claude" else config.OLLAMA_MODEL
+        print(f"proposing rules with {provider} ({model})", file=sys.stderr)
+        propose = lambda domain, samples: llm.propose_rules(  # noqa: E731
+            domain, samples, provider=provider, conn=conn)
     else:
         print("mining rules algorithmically (no LLM)", file=sys.stderr)
     summary = rules.mine(conn, args.min_hosts, args.min_acc, propose=propose)
+    summary["templates"] = templates.mine(conn, verbose=True)
     print(json.dumps(summary, indent=2))
 
 
-def cmd_run(conn, args):
-    from . import pipeline
-    pipeline.run(args)
-
-
 def cmd_find(conn, args):
+    from .locate import locate
     print(json.dumps(locate(conn, args.target), ensure_ascii=False, indent=2))
 
 
-def _city_match(a: str, b: str) -> bool:
-    from .gazetteer import norm
-    na, nb = norm(a), norm(b)
-    if not na or not nb:
-        return False
-    if na == nb:
-        return True
-    ta, tb = set(na.split()), set(nb.split())
-    return ta <= tb or tb <= ta
+def cmd_explain(conn, args):
+    from .hostname import explain as ex
+    result = ex.explain(conn, args.hostname, ip=args.ip)
+    gloss = None
+    if args.llm:
+        from .learn import llm
+        gloss = llm.gloss_hostname(result["hostname"],
+                                   [l["label"] for l in result["labels"]])
+        if gloss is None:
+            print("(--llm: Ollama not reachable — showing rule-based reading only)",
+                  file=sys.stderr)
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        print(ex.render(result, gloss))
+
+
+def cmd_operator(conn, args):
+    from .report import operator
+    operator.run(conn, args)
+
+
+def cmd_run(conn, args):
+    from .report import run as runmod
+    runmod.run(args)
 
 
 def cmd_bench(conn, args):
-    """Measure the DNS signal alone against the seeded IPinfo ground truth.
-
-    DNS is evaluated in isolation (IPinfo excluded from the verdict) so the score
-    is honest -- otherwise the truth would be one of the inputs.
-    """
-    import random
-    rows = conn.execute(
-        "SELECT ip, hostname FROM observation WHERE hostname IS NOT NULL").fetchall()
-    random.seed(0)
-    random.shuffle(rows)
-    if args.sample:
-        rows = rows[:args.sample]
-
-    # Accuracy is reported at confidence thresholds -- the point of a scoring
-    # system is that *confident* answers are accurate, not that everything fires.
-    thresholds = [t for t in (0.0, 0.5, 0.7) if t >= args.min_p] or [args.min_p]
-    bk = {t: {"city_loc": 0, "city_ok": 0, "cc_ok": 0} for t in thresholds}
-    truth = 0
-    for r in rows:
-        t = conn.execute("SELECT city, country FROM ip_location WHERE ip=?",
-                         (r["ip"],)).fetchone()
-        if not t or not (t["city"] or t["country"]):
-            continue
-        truth += 1
-        v = scoring.fuse(signals.from_dns(conn, r["hostname"], legacy=args.legacy))
-        if not v["located"] or not v["city"]:
-            continue
-        for thr, b in bk.items():
-            if v["probability"] >= thr:
-                b["city_loc"] += 1
-                if _city_match(v["city"], t["city"] or ""):
-                    b["city_ok"] += 1
-                if v["country"] and t["country"] and \
-                        v["country"] == (t["country"] or "").upper():
-                    b["cc_ok"] += 1
-
-    def pct(n, d):
-        return f"{100*n/d:.1f}%" if d else "n/a"
-
-    print(json.dumps({
-        "mode": "legacy" if args.legacy else "phase2",
-        "with_ipinfo_truth": truth,
-        "by_confidence": {
-            f"p>={thr}": {
-                "city_located": b["city_loc"],
-                "coverage": pct(b["city_loc"], truth),
-                "city_accuracy": pct(b["city_ok"], b["city_loc"]),
-                "country_accuracy": pct(b["cc_ok"], b["city_loc"]),
-            } for thr, b in bk.items()
-        },
-    }, indent=2))
+    from .report import bench
+    bench.run(conn, args)
 
 
 def cmd_stats(conn, args):
-    print(json.dumps(dbm.counts(conn), indent=2))
+    from .report import stats
+    stats.run(conn, args)
+
+
+def cmd_info(conn, args):
+    from .report import info
+    info.run(conn, args)
+
+
+def cmd_dumps(conn, args):
+    from .ingest import dumps
+    dumps.list_dumps(args.kind)
 
 
 def cmd_serve(conn, args):
@@ -175,59 +140,106 @@ def cmd_serve(conn, args):
     api.run(args.host, args.port)
 
 
+# ----------------------------------------------------------------------
+# the argument parser
+# ----------------------------------------------------------------------
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="dcgeo", description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    # Windows terminals default to cp1252 — reports use '·' and friends, and
+    # hostnames/city names can carry any unicode. Never crash over encoding.
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    ap = argparse.ArgumentParser(
+        prog="dcgeo", description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--db", type=Path, default=None, help="state DB path override")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("init", help="build reference tables + gazetteer")
+    sub.add_parser("info", help="system panel: config, DB, tools, priors")
+
+    dp = sub.add_parser("dumps", help="list the dump files dcgeo can find")
+    dp.add_argument("kind", nargs="?", choices=sorted(("traceroute", "peeringdb",
+                                                       "ipinfo")))
+
     lp = sub.add_parser("learn", help="grow the corpus")
     lp.add_argument("kind", choices=["csv", "traceroutes"])
-    lp.add_argument("path", nargs="?")
-    lp.add_argument("--limit", type=int, default=0)
+    lp.add_argument("path", nargs="?",
+                    help="input file (omit to pick from discovered dumps)")
+    lp.add_argument("--limit", type=int, default=0,
+                    help="max traceroutes to read (0 = all)")
     lp.add_argument("--no-resolve", action="store_false", dest="resolve",
-                    help="traceroutes: store bare hop IPs, skip zdns reverse-DNS")
+                    help="traceroutes: store bare hop IPs, skip reverse-DNS")
     lp.add_argument("--reresolve", action="store_true",
-                    help="traceroutes: re-resolve every hop IP even if already known")
-    rp = sub.add_parser("learn-rules", help="mine per-operator naming rules")
-    rp.add_argument("--llm", action="store_true", help="use Claude to propose rules")
+                    help="traceroutes: re-resolve every hop IP (PTRs change)")
+
+    rp = sub.add_parser("learn-rules",
+                        help="mine per-operator naming rules + templates")
+    rp.add_argument("--llm", nargs="?", const="auto",
+                    choices=["auto", "claude", "ollama"],
+                    help="let an LLM propose rules (claude = API, "
+                         "ollama = free local model; bare --llm = auto)")
     rp.add_argument("--min-hosts", type=int, default=20, dest="min_hosts",
                     help="min anchored hosts per operator to mine")
     rp.add_argument("--min-acc", type=float, default=0.7, dest="min_acc",
                     help="min validated accuracy to keep a rule")
+
+    fp = sub.add_parser("find", help="locate an IP or hostname (JSON verdict)")
+    fp.add_argument("target")
+
+    xp = sub.add_parser("explain",
+                        help="read one hostname label by label (the rDNS microscope)")
+    xp.add_argument("hostname")
+    xp.add_argument("--ip", default=None,
+                    help="the hostname's IP (enables IXP/embedded-IP checks)")
+    xp.add_argument("--llm", action="store_true",
+                    help="add a local-model gloss per label (needs Ollama)")
+    xp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    op = sub.add_parser("operator",
+                        help="everything known about one operator's naming")
+    op.add_argument("domain", help="registered domain, e.g. level3.net")
+
     rn = sub.add_parser("run", help="end-to-end: ingest a raw Atlas dump, "
-                                    "resolve PTRs, score vs IPinfo (like analyze.py)")
+                                    "resolve, mine, score vs IPinfo, report")
     rn.add_argument("limit", type=lambda s: int(float(s)), nargs="?", default=0,
                     help="max traceroutes (0 = whole dump)")
-    rn.add_argument("--dump", type=Path, default=None, help="Atlas dump (.bz2)")
+    rn.add_argument("--dump", type=Path, default=None,
+                    help="Atlas dump (.bz2; omit to pick from discovered dumps)")
     rn.add_argument("--ipinfo", type=Path, default=config.IPINFO_DUMP)
     rn.add_argument("--ipinfo-limit", type=lambda s: int(float(s)), default=0,
-                    dest="ipinfo_limit", help="stop IPinfo pass after N prefixes (smoke test)")
+                    dest="ipinfo_limit", help="stop IPinfo pass after N prefixes "
+                                              "(smoke test)")
     rn.add_argument("--fresh", action="store_true", help="re-resolve, ignore cache")
     rn.add_argument("--allow-empty", action="store_true", dest="allow_empty",
                     help="don't abort if reverse-DNS yields 0 hostnames")
     rn.add_argument("--min-hosts", type=int, default=20, dest="min_hosts")
     rn.add_argument("--min-acc", type=float, default=0.7, dest="min_acc")
 
-    fp = sub.add_parser("find", help="locate an IP or hostname")
-    fp.add_argument("target")
-    sub.add_parser("stats", help="corpus + reference counts")
-    bp = sub.add_parser("bench", help="measure DNS signal vs IPinfo ground truth")
+    st = sub.add_parser("stats", help="corpus statistics, in depth")
+    st.add_argument("--json", action="store_true", help="machine-readable output")
+    st.add_argument("--top", type=int, default=15,
+                    help="rows in the top-N tables")
+
+    bp = sub.add_parser("bench", help="DNS signal alone vs IPinfo ground truth")
     bp.add_argument("--sample", type=int, default=20000)
     bp.add_argument("--legacy", action="store_true",
-                    help="use the phase-1 DNS behaviour (for before/after comparison)")
+                    help="first-generation DNS behaviour (before/after A-B)")
     bp.add_argument("--min-p", type=float, default=0.0, dest="min_p",
                     help="lowest confidence threshold to report")
+
     sp = sub.add_parser("serve", help="run the HTTP API")
     sp.add_argument("--host", default="0.0.0.0")
     sp.add_argument("--port", type=int, default=8080)
 
     args = ap.parse_args(argv)
     conn = dbm.connect(args.db)
-    {"init": cmd_init, "learn": cmd_learn, "learn-rules": cmd_learn_rules,
-     "run": cmd_run, "find": cmd_find, "stats": cmd_stats, "bench": cmd_bench,
-     "serve": cmd_serve}[args.cmd](conn, args)
+    {"init": cmd_init, "info": cmd_info, "dumps": cmd_dumps, "learn": cmd_learn,
+     "learn-rules": cmd_learn_rules, "find": cmd_find, "explain": cmd_explain,
+     "operator": cmd_operator, "run": cmd_run, "stats": cmd_stats,
+     "bench": cmd_bench, "serve": cmd_serve}[args.cmd](conn, args)
 
 
 if __name__ == "__main__":
