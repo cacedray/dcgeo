@@ -137,7 +137,11 @@ def render(exp: dict, gloss: dict | None = None) -> str:
     w("")
     w(" label by label (right to left — names get more specific leftwards)")
     for lab in reversed(exp["labels"]):
-        head = f"   {lab['label']:<20}"
+        if len(lab["label"]) > 19:        # long labels get their own line
+            w(f"   {lab['label']}")
+            head = " " * 23
+        else:
+            head = f"   {lab['label']:<20}"
         lines = []
         if lab["kind"] == "tld":
             lines.append("top-level domain")

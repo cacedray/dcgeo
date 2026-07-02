@@ -48,6 +48,7 @@ INTERFACE = {
     "gi":  "Gigabit Ethernet port (Cisco)",
     "gig": "Gigabit Ethernet port",
     "eth": "Ethernet port",
+    "ether": "Ethernet port",
     "be":  "Bundle-Ether — aggregated link (Cisco)",
     "po":  "Port-Channel — aggregated link (Cisco)",
     "lag": "link aggregation group — several ports acting as one link",

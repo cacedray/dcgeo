@@ -97,8 +97,13 @@ the **naming templates** for every operator with ≥50 hostnames. Flags:
   (model: `DCGEO_LLM_MODEL`, default `claude-opus-4-8`).
 - `--llm ollama` needs a running [Ollama](https://ollama.com) and
   `ollama pull qwen3:8b` (model: `DCGEO_OLLAMA_MODEL`). Free and offline.
+  Expect ~10–30 s per operator on a consumer GPU — scope a first pass with
+  `--min-hosts 200` and let a full sweep run in the background. Two known
+  local-model quirks (template `#` copied into regexes, missing `(?P<geo>)`
+  group) are repaired automatically before validation.
 - Proposals from either are **validated against the anchors before storing** —
-  the model proposes, the data decides.
+  the model proposes, the data decides. A weaker model can only cost recall,
+  never correctness.
 
 Inspect what was learned about one operator:
 

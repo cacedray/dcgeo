@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 
@@ -69,6 +70,11 @@ expression that captures the geographic hint in a named group (?P<geo>...). \
 Classify the hint type. Ignore interface names (ae0, xe-1), equipment IDs, and \
 customer/pool numbers. If a label position is ambiguous, prefer the one that is \
 consistently a place. Return only classes you are confident about.
+
+Rules for the regex: match digit runs with \\d+ — if templates are shown above, \
+their '#' is a placeholder for digits and must NEVER appear in a regex. Merge \
+classes that differ only in a role word or numbering into ONE regex (use \
+alternation). Return at most 5 classes, most common first.
 
 Hostnames:
 {samples}
@@ -144,9 +150,39 @@ def propose_rules(domain: str, samples: list[str], provider: str = "auto",
     raw = (_ask_claude(prompt) if provider == "claude"
            else _ask_ollama(prompt, _SCHEMA))
     try:
-        return json.loads(raw).get("classes", [])
+        classes = json.loads(raw).get("classes", [])
     except (json.JSONDecodeError, AttributeError):
         return []
+    # Local models make two SYSTEMATIC formatting mistakes we can repair
+    # instead of discarding (validation still decides if the rule is good):
+    # they copy the templates' '#' placeholder into the regex, and they drop
+    # the (?P<geo>...) group name. Then dedupe — validating each proposal
+    # costs a full pass over the operator's anchors.
+    seen = set()
+    out = []
+    for c in classes:
+        c["regex"] = _repair_regex(c.get("regex", ""))
+        key = (c["regex"], c.get("hint_type"))
+        if c["regex"] and key not in seen:
+            seen.add(key)
+            out.append(c)
+    return out[:8]
+
+
+def _repair_regex(regex: str) -> str:
+    """Fix the two known proposal defects: '#' meant \\d+, and a missing
+    (?P<geo>...) name on the capturing group."""
+    if not regex:
+        return regex
+    r = regex.replace("#", r"\d+")
+    try:
+        rx = re.compile(r)
+    except re.error:
+        return r                          # let validation drop it
+    if "geo" not in rx.groupindex and rx.groups >= 1:
+        # name the first plain capturing group ( -> (?P<geo>
+        r = re.sub(r"(?<!\\)\((?!\?)", "(?P<geo>", r, count=1)
+    return r
 
 
 def _ask_claude(prompt: str) -> str:
