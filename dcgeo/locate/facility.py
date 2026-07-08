@@ -141,17 +141,23 @@ def domain_asns(conn, hostname: str) -> list[int]:
 
 def rank(conn, city: str, country: str = "", hostname: str | None = None,
          ip: str | None = None, asns: list[int] | None = None,
-         limit: int = 8) -> dict:
+         limit: int = 8, facs=None) -> dict:
     """Rank the PeeringDB facilities of `city` against all evidence.
 
     Returns {"city", "country", "facilities": [{fac_id, name, org, score,
     signals: [{source, weight, detail}]}...], "certain": bool, "statement"}.
+
+    `facs` lets bulk callers (the census experiment) pass the city's
+    facility rows from a prebuilt index instead of re-scanning the whole
+    facility table per call.
     """
     cc = (country or "").upper()
-    facs = [f for f in conn.execute(
-        "SELECT fac_id, name, city, country, lat, lon, org_name FROM facility")
-        if f["city"] and city_match(f["city"], city)
-        and (not cc or (f["country"] or "").upper() == cc)]
+    if facs is None:
+        facs = [f for f in conn.execute(
+            "SELECT fac_id, name, city, country, lat, lon, org_name "
+            "FROM facility")
+            if f["city"] and city_match(f["city"], city)
+            and (not cc or (f["country"] or "").upper() == cc)]
     if not facs:
         return {"city": city, "country": cc, "facilities": [],
                 "certain": False,
