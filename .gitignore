@@ -13,3 +13,5 @@ __pycache__/
 # large derived experiment artifacts (regenerate: experiment/rtt_cities.py locate)
 experiment/out/rtt_ip_city.csv
 experiment/out/*.log
+experiment/out/census_*_ip_city.csv
+experiment/out/census_*.parse.pkl.gz
