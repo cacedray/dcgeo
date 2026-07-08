@@ -46,6 +46,14 @@ DUMP_DIRS = [Path(p) for p in os.environ.get(
 # Already-analyzed CSVs from the legacy pipeline, used to seed a fresh corpus.
 SEED_CSVS = [ROOT / "out" / "analyze_hops.csv", ROOT / "out" / "hop_tokens.csv"]
 
+# Measured city-pair RTT statistics (experiment/rtt_cities.py output).
+# `learn rtt` imports them into the city_rtt table + meta; the RTT
+# consistency signal and `traceroute` read them from there.
+RTT_PAIRS = Path(os.environ.get(
+    "DCGEO_RTT_PAIRS", ROOT / "experiment" / "out" / "rtt_city_pairs.csv"))
+RTT_CALIB = Path(os.environ.get(
+    "DCGEO_RTT_CALIB", ROOT / "experiment" / "out" / "rtt_calibration.json"))
+
 # Optional extra gazetteer sources (only loaded if the file exists). Get them:
 #   GeoNames  : https://download.geonames.org/export/dump/cities15000.zip (unzip the .txt)
 #   UN/LOCODE : https://unece.org/trade/cefact/unlocode-code-list-country-and-territory
@@ -93,4 +101,16 @@ PRIORS = {
     "dns_country": 0.25,     # bare country code (de) — consistency check only
     "asn_facility": 0.55,    # reserved for phase 4 (BGP origin -> facility)
     "neighbor": 0.45,        # reserved for phase 4 (neighbouring /24 borrow)
+    # RTT consistency (city level): a neighbouring located hop whose RTT
+    # delta physically FITS this city corroborates it; it can never create
+    # a verdict alone (calibrated from experiment/RTT_CITY_FINDINGS.md).
+    "rtt": 0.60,
+    # facility-level signals (locate/facility.py), measured in
+    # experiment/DC_TOKEN_FINDINGS.md: anchored brand hits are 79-84%
+    # city-consistent; brand-gated facility codes are near-certain.
+    "fac_brand": 0.75,       # hostname names the building's operator (eqx)
+    "fac_code": 0.80,        # + the operator's facility code (fr5, ld8)
+    "fac_ixp": 0.45,         # exchange housed in this building (ixfac)
+    "fac_netfac": 0.35,      # hostname's ASN lists presence here (netfac)
+    "fac_lone": 0.30,        # the only listed facility in the city
 }

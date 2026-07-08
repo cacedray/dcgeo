@@ -39,7 +39,25 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     conn.execute("PRAGMA cache_size=-65536")
     conn.execute("PRAGMA temp_store=MEMORY")
     conn.executescript(_SCHEMA)             # idempotent CREATE IF NOT EXISTS
+    _migrate(conn)
     return conn
+
+
+# Columns added after a table already shipped: CREATE IF NOT EXISTS cannot
+# add them to an existing DB, so patch with ALTER TABLE (idempotent via
+# pragma check). New columns stay NULL until the next `init` refill.
+_NEW_COLUMNS = {
+    "facility": (("org_id", "INTEGER"), ("org_name", "TEXT")),
+    "network": (("website", "TEXT"),),
+}
+
+
+def _migrate(conn):
+    for table, cols in _NEW_COLUMNS.items():
+        have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        for name, typ in cols:
+            if name not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {typ}")
 
 
 def ip_key(ip: str):
@@ -112,7 +130,7 @@ def counts(conn) -> dict:
     """Row count of every table — the quick 'what does the corpus hold' view."""
     out = {}
     for t in ("observation", "ixp_prefix", "facility", "netfac", "network",
-              "gazetteer", "ip_location", "prefix_location", "operator_rule",
-              "naming_template", "run_log"):
+              "ixfac", "city_rtt", "gazetteer", "ip_location",
+              "prefix_location", "operator_rule", "naming_template", "run_log"):
         out[t] = conn.execute(f"SELECT COUNT(*) c FROM {t}").fetchone()["c"]
     return out

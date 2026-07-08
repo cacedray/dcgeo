@@ -3,9 +3,12 @@
 PeeringDB is the industry's self-registered directory of datacenters,
 exchanges and networks. One dump file fills four tables:
 
-    facility    every datacenter: name, city, building coordinates
+    facility    every datacenter: name, OWNING ORG (the brand: Equinix,
+                Digital Realty, ...), city, building coordinates
     netfac      which ASN is present in which facility
-    network     ASN -> operator name (lets `explain` say who AS5511 is)
+    network     ASN -> operator name + website (lets `explain` say who
+                AS5511 is, and lets a hostname's domain map to its ASN)
+    ixfac       which exchange is housed in which facility
     ixp_prefix  every exchange's peering-LAN prefix + its metro — the
                 strongest geolocation signal we have
 
@@ -32,24 +35,33 @@ def _load(path: Path) -> dict:
 def build(conn, path: Path | None = None) -> dict:
     data = _load(Path(path or config.PEERINGDB))
 
+    orgs = {o["id"]: o.get("name") for o in data.get("org", [])}
     conn.execute("DELETE FROM facility")
     conn.executemany(
-        "INSERT OR REPLACE INTO facility(fac_id,name,city,country,lat,lon) "
-        "VALUES (?,?,?,?,?,?)",
+        "INSERT OR REPLACE INTO facility(fac_id,name,city,country,lat,lon,"
+        "org_id,org_name) VALUES (?,?,?,?,?,?,?,?)",
         [(f["id"], f.get("name"), f.get("city"), f.get("country"),
-          f.get("latitude"), f.get("longitude")) for f in data.get("fac", [])])
+          f.get("latitude"), f.get("longitude"), f.get("org_id"),
+          orgs.get(f.get("org_id"))) for f in data.get("fac", [])])
 
-    # networks (ASN -> name) + which facility each ASN is present in
+    # networks (ASN -> name/website) + which facility each ASN is present in
     conn.execute("DELETE FROM network")
     nets = {n["id"]: n for n in data.get("net", [])}
     conn.executemany(
-        "INSERT OR REPLACE INTO network(asn,name) VALUES (?,?)",
-        [(n["asn"], n.get("name")) for n in nets.values() if n.get("asn")])
+        "INSERT OR REPLACE INTO network(asn,name,website) VALUES (?,?,?)",
+        [(n["asn"], n.get("name"), n.get("website"))
+         for n in nets.values() if n.get("asn")])
 
     conn.execute("DELETE FROM netfac")
     nf = [(nets[r["net_id"]]["asn"], r["fac_id"]) for r in data.get("netfac", [])
           if r.get("status", "ok") == "ok" and r["net_id"] in nets]
     conn.executemany("INSERT INTO netfac(asn,fac_id) VALUES (?,?)", nf)
+
+    # which exchange is housed in which facility
+    conn.execute("DELETE FROM ixfac")
+    xf = [(r["ix_id"], r["fac_id"]) for r in data.get("ixfac", [])
+          if r.get("status", "ok") == "ok"]
+    conn.executemany("INSERT INTO ixfac(ix_id,fac_id) VALUES (?,?)", xf)
 
     # exchange peering-LAN prefixes: ixpfx -> (via ixlan) -> ix gives each
     # prefix its exchange's name, city and country
@@ -75,4 +87,4 @@ def build(conn, path: Path | None = None) -> dict:
 
     conn.commit()
     return {"facility": len(data.get("fac", [])), "network": len(nets),
-            "netfac": len(nf), "ixp_prefix": len(ixp)}
+            "netfac": len(nf), "ixfac": len(xf), "ixp_prefix": len(ixp)}

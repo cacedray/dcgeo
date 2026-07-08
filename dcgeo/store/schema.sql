@@ -44,21 +44,50 @@ CREATE INDEX IF NOT EXISTS idx_ixp ON ixp_prefix(version, start);
 -- set for the eventual "which facility?" goal — and which ASN is present in
 -- which facility (netfac), plus the ASN -> operator-name map (network).
 CREATE TABLE IF NOT EXISTS facility (
-    fac_id  INTEGER PRIMARY KEY,
-    name    TEXT,
-    city    TEXT,
-    country TEXT,
-    lat     REAL,
-    lon     REAL
+    fac_id   INTEGER PRIMARY KEY,
+    name     TEXT,
+    city     TEXT,
+    country  TEXT,
+    lat      REAL,
+    lon      REAL,
+    org_id   INTEGER,               -- owning org (brand), e.g. Equinix Inc
+    org_name TEXT
 );
 CREATE TABLE IF NOT EXISTS netfac (
     asn    INTEGER NOT NULL,
     fac_id INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_netfac_asn ON netfac(asn);
+CREATE INDEX IF NOT EXISTS idx_netfac_fac ON netfac(fac_id);
 CREATE TABLE IF NOT EXISTS network (
-    asn  INTEGER PRIMARY KEY,
-    name TEXT
+    asn     INTEGER PRIMARY KEY,
+    name    TEXT,
+    website TEXT                    -- lets a hostname's domain map to its ASN
+);
+
+-- REFERENCE: which exchange is housed in which facility (PeeringDB ixfac).
+-- An IP inside an exchange LAN narrows the answer to these buildings.
+CREATE TABLE IF NOT EXISTS ixfac (
+    ix_id  INTEGER NOT NULL,
+    fac_id INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ixfac_ix ON ixfac(ix_id);
+
+-- REFERENCE: measured city-to-city RTT priors (experiment/rtt_cities.py,
+-- imported by `learn rtt`). Cities are stored normalized (gazetteer.norm),
+-- pair rows keyed with cityA <= cityB. Used by the RTT consistency signal
+-- and by `traceroute` to say "expected vs seen".
+CREATE TABLE IF NOT EXISTS city_rtt (
+    city_a  TEXT NOT NULL,
+    cc_a    TEXT NOT NULL,
+    city_b  TEXT NOT NULL,
+    cc_b    TEXT NOT NULL,
+    n       INTEGER,
+    dist_km REAL,
+    p10     REAL,
+    median  REAL,
+    p90     REAL,
+    PRIMARY KEY (city_a, cc_a, city_b, cc_b)
 );
 
 -- REFERENCE: the gazetteer — hostname token -> known place. Built by

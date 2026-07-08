@@ -19,19 +19,22 @@ THE MAP — where things happen:
 
     store/        WHAT IT REMEMBERS   SQLite schema + connection + helpers
     ingest/       GETTING DATA IN     dump discovery/picker, Atlas parsing,
-                                      zdns reverse-DNS, PeeringDB, IPinfo
+                                      zdns reverse-DNS, PeeringDB, IPinfo,
+                                      measured city-pair RTTs
     hostname/     READING A HOSTNAME  tokenizer, gazetteer, code decoders,
                                       operator extraction, structural parts,
                                       the `explain` microscope
     learn/        LEARNED KNOWLEDGE   per-operator rules (miner + LLM
                                       proposers), naming templates
-    locate/       EVIDENCE -> VERDICT the signals and the fusion scorer
+    locate/       EVIDENCE -> VERDICT the signals, the fusion scorer,
+                                      RTT-consistent trace location, and
+                                      the city -> BUILDING facility ranker
     report/       HUMAN OUTPUT        info, stats, bench, run reports,
-                                      operator cards
+                                      operator cards, live `traceroute`
 
 Start with:  python -m dcgeo info        (what is configured / reachable?)
 Then:        python -m dcgeo --help      (every command)
 Docs:        README.md · USAGE.md · HOW_IT_WORKS.md · OVERVIEW.md
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

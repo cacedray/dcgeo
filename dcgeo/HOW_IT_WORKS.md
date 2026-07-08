@@ -59,13 +59,30 @@ signal produced it, so adding a new signal is just "write one `from_*` function.
 
 ---
 
-## 3. The three signals (`locate/signals.py`)
+## 3. The signals (`locate/signals.py`, `locate/__init__.py`)
 
 | Signal | How it places a hop | Prior weight |
 |---|---|---|
 | **IXP** (`from_ixp`) | longest-prefix match of the IP against PeeringDB peering-LAN ranges → exchange metro. Works on hops **with no rDNS at all**. | `0.90` |
 | **DNS** (`from_dns`) | tokenize the PTR name, resolve tokens via the gazetteer + pattern decoders + learned operator rules (see §4) | `0.25–0.85` per type |
 | **IPinfo** (`from_ipinfo`) | exact-IP point lookup, else CIDR range LPM | `0.85` |
+| **RTT** (`locate_trace`) | *contextual* — only exists inside a whole traceroute: light in fiber covers ~100 km per RTT-ms, so the delta to a confidently-located neighbour hop bounds where this hop can be. Impossible candidate cities are **vetoed** (weight ×0.25); cities that fit a measured pair (`city_rtt`, 14.7k pairs from 56M deltas) or sit within a tiny delta are **corroborated**. | veto ×0.25 / corroborate `0.60` |
+
+The RTT check runs across anchors too — an anycast IP whose database
+location says Brisbane while it answers 1 ms after a Frankfurt hop gets
+vetoed by physics (measured: 39% of ≥200 km city pairs in the corpus have
+physically impossible median deltas, i.e. one side is mislocated —
+`experiment/RTT_CITY_FINDINGS.md`).
+
+**From city to building** (`locate/facility.py`): once a city verdict
+stands, its PeeringDB facilities are ranked with the same noisy-OR pattern —
+hostname brand tokens (`eqx`→Equinix, weight 0.75, measured 79–84%
+city-consistent in `experiment/DC_TOKEN_FINDINGS.md`), brand-gated facility
+codes (`ny6`, 0.80; metro codes may cross city lines: Equinix NY6 is in
+Secaucus), exchange↔building links (`ixfac`, 0.45), operator presence
+(`netfac` via the network's website domain, 0.35), tenant-count prior
+(≤0.25). Next week's BGP origin→facility data becomes one more signal
+function here — nothing else changes.
 
 ---
 

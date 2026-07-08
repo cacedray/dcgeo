@@ -40,6 +40,12 @@ def cmd_init(conn, args):
 
 def cmd_learn(conn, args):
     from .ingest import corpus, dumps
+    if args.kind == "rtt":
+        from .ingest import rtt
+        print(f"rtt: {rtt.build(conn, args.path)}", file=sys.stderr)
+        dbm.set_meta(conn, "last_learn", args.kind)
+        conn.commit()
+        return
     if args.kind == "csv":
         paths = [Path(args.path)] if args.path else [p for p in config.SEED_CSVS
                                                      if p.exists()]
@@ -135,6 +141,11 @@ def cmd_dumps(conn, args):
     dumps.list_dumps(args.kind)
 
 
+def cmd_traceroute(conn, args):
+    from .report import trace
+    trace.run(conn, args)
+
+
 def cmd_serve(conn, args):
     from . import api
     api.run(args.host, args.port)
@@ -165,9 +176,10 @@ def main(argv=None):
                                                        "ipinfo")))
 
     lp = sub.add_parser("learn", help="grow the corpus")
-    lp.add_argument("kind", choices=["csv", "traceroutes"])
+    lp.add_argument("kind", choices=["csv", "traceroutes", "rtt"])
     lp.add_argument("path", nargs="?",
-                    help="input file (omit to pick from discovered dumps)")
+                    help="input file (omit to pick from discovered dumps; "
+                         "rtt: defaults to the experiment's city-pair CSV)")
     lp.add_argument("--limit", type=int, default=0,
                     help="max traceroutes to read (0 = all)")
     lp.add_argument("--no-resolve", action="store_false", dest="resolve",
@@ -188,6 +200,16 @@ def main(argv=None):
 
     fp = sub.add_parser("find", help="locate an IP or hostname (JSON verdict)")
     fp.add_argument("target")
+
+    tp = sub.add_parser("traceroute",
+                        help="run a live traceroute and analyze it: per hop "
+                             "rDNS?/RTT/city verdict, then the destination's "
+                             "datacenter candidates, scored")
+    tp.add_argument("target", help="IP address or domain")
+    tp.add_argument("--max-hops", type=int, default=30, dest="max_hops")
+    tp.add_argument("--wait", type=int, default=1500,
+                    help="per-probe timeout in ms")
+    tp.add_argument("--json", action="store_true", help="machine-readable output")
 
     xp = sub.add_parser("explain",
                         help="read one hostname label by label (the rDNS microscope)")
@@ -239,7 +261,8 @@ def main(argv=None):
     {"init": cmd_init, "info": cmd_info, "dumps": cmd_dumps, "learn": cmd_learn,
      "learn-rules": cmd_learn_rules, "find": cmd_find, "explain": cmd_explain,
      "operator": cmd_operator, "run": cmd_run, "stats": cmd_stats,
-     "bench": cmd_bench, "serve": cmd_serve}[args.cmd](conn, args)
+     "bench": cmd_bench, "traceroute": cmd_traceroute,
+     "serve": cmd_serve}[args.cmd](conn, args)
 
 
 if __name__ == "__main__":

@@ -64,7 +64,16 @@ so.
 python -m dcgeo learn traceroutes                     # pick dump from the menu
 python -m dcgeo learn traceroutes D:\dump.bz2 --limit 100000
 python -m dcgeo learn csv                             # seed from legacy CSVs
+python -m dcgeo learn rtt                             # measured city-pair RTTs
 ```
+
+`learn rtt` imports the city-pair RTT statistics measured by
+`experiment/rtt_cities.py` (default path, override `DCGEO_RTT_PAIRS`) into
+the `city_rtt` table + the distance calibration into `meta`. Pairs whose
+median delta is physically impossible for their distance are skipped —
+they mark mislocations, not links. The RTT consistency check in
+`traceroute` works without this import (pure physics); the import adds the
+measured-pair corroboration.
 
 Flags for `traceroutes`:
 - `--limit N` — stop after N traceroutes (0 = whole dump).
@@ -116,7 +125,7 @@ its validated accuracy, which hint types fire, sample hostnames.
 
 ---
 
-## 5. Asking questions (`find`, `explain`)
+## 5. Asking questions (`find`, `explain`, `traceroute`)
 
 ```powershell
 python -m dcgeo find 80.81.192.1
@@ -153,6 +162,27 @@ type (`ae` = aggregated bundle), router role (`ear` = edge aggregation
 router), access/assignment (`dsl`, `static`, `pool`), services, AS references
 (named via PeeringDB), embedded IPs, and the fused verdict with its formula.
 `--ip` enables the IXP signal and the embedded-own-IP check.
+
+---
+
+### `traceroute` — which datacenter does my traffic end in?
+
+```powershell
+python -m dcgeo traceroute example.com
+python -m dcgeo traceroute 1.1.1.1 --json
+```
+
+Runs a LIVE system traceroute (`tracert`/`traceroute`), reverse-resolves the
+hops (corpus first, live PTR for the rest — every trace grows the corpus),
+locates every hop with the full stack **plus RTT consistency across the
+trace** (`locate_trace`): a hop 1 ms after a Frankfurt hop cannot be in
+Brisbane — physically impossible candidate cities are vetoed (`✂rtt`),
+tightly fitting ones corroborated (`+rtt`). For the destination (or the last
+hop whose city survived) it ranks that city's PeeringDB facilities — brand
+tokens (`eqx`), facility codes (`ny6`), exchange↔building links, operator
+presence, tenant count — and prints either a scored candidate list or a
+single `[CERTAIN]` statement. Flags: `--max-hops 30`, `--wait 1500` (ms per
+probe), `--json`.
 
 ---
 
@@ -221,6 +251,7 @@ curl localhost:8080/health
 | `DCGEO_DUMP_DIRS` | extra dirs for the dump picker (`;`-separated) |
 | `DCGEO_GEONAMES` / `DCGEO_LOCODE` | optional gazetteer sources (auto-loaded if present) |
 | `DCGEO_ALL_AIRPORTS=1` | index every airport (recall↑ precision↓) |
+| `DCGEO_RTT_PAIRS` / `DCGEO_RTT_CALIB` | measured city-pair RTT stats for `learn rtt` |
 | `DCGEO_LLM_MODEL` | Claude model for `--llm claude` (default `claude-opus-4-8`) |
 | `DCGEO_OLLAMA_URL` / `DCGEO_OLLAMA_MODEL` | local LLM (defaults `localhost:11434` / `qwen3:8b`) |
 | `ANTHROPIC_API_KEY` | required for `--llm claude` |
