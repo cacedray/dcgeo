@@ -48,7 +48,7 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
 # pragma check). New columns stay NULL until the next `init` refill.
 _NEW_COLUMNS = {
     "facility": (("org_id", "INTEGER"), ("org_name", "TEXT")),
-    "network": (("website", "TEXT"),),
+    "network": (("website", "TEXT"), ("org_id", "INTEGER")),
 }
 
 
@@ -88,6 +88,40 @@ def lpm(conn, table: str, ip: str):
     return conn.execute(
         f"SELECT * FROM {table} WHERE version=? AND start<=? AND end>=? "
         f"ORDER BY prefixlen DESC LIMIT 1", (ver, key, key)).fetchone()
+
+
+_PLENS_CACHE: dict = {}
+
+
+def lpm_exact(conn, table: str, ip: str):
+    """Longest-prefix match for tables whose `start` IS the masked network
+    address (true for prefix_origin: one row per announced prefix).
+
+    Unlike lpm(), which must consider every range with start <= ip (fine for
+    small tables, ruinous for a million-row routing table), this masks the IP
+    to each stored prefix length, longest first, and does an indexed point
+    lookup — ~10 sub-ms queries instead of a half-table scan."""
+    key, ver = ip_key(ip)
+    if key is None:
+        return None
+    bits = len(key) * 8
+    n = int.from_bytes(key, "big")
+    cache_key = (table, ver)
+    plens = _PLENS_CACHE.get(cache_key)
+    if plens is None:
+        plens = [r["prefixlen"] for r in conn.execute(
+            f"SELECT DISTINCT prefixlen FROM {table} WHERE version=? "
+            f"ORDER BY prefixlen DESC", (ver,))]
+        _PLENS_CACHE[cache_key] = plens
+    for plen in plens:
+        shift = bits - plen
+        start = ((n >> shift) << shift).to_bytes(bits // 8, "big")
+        row = conn.execute(
+            f"SELECT * FROM {table} WHERE version=? AND start=? AND "
+            f"prefixlen=?", (ver, start, plen)).fetchone()
+        if row:
+            return row
+    return None
 
 
 def upsert_observation(conn, ip, hostname=None, source="", version=None):
@@ -131,6 +165,7 @@ def counts(conn) -> dict:
     out = {}
     for t in ("observation", "ixp_prefix", "facility", "netfac", "network",
               "ixfac", "city_rtt", "gazetteer", "ip_location",
-              "prefix_location", "operator_rule", "naming_template", "run_log"):
+              "prefix_location", "prefix_origin", "operator_rule",
+              "naming_template", "run_log"):
         out[t] = conn.execute(f"SELECT COUNT(*) c FROM {t}").fetchone()["c"]
     return out

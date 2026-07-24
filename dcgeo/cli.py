@@ -46,6 +46,12 @@ def cmd_learn(conn, args):
         dbm.set_meta(conn, "last_learn", args.kind)
         conn.commit()
         return
+    if args.kind == "bgp":
+        from .ingest import bgp
+        print(f"bgp: {bgp.build(conn, args.path)}", file=sys.stderr)
+        dbm.set_meta(conn, "last_learn", args.kind)
+        conn.commit()
+        return
     if args.kind == "csv":
         paths = [Path(args.path)] if args.path else [p for p in config.SEED_CSVS
                                                      if p.exists()]
@@ -176,10 +182,11 @@ def main(argv=None):
                                                        "ipinfo")))
 
     lp = sub.add_parser("learn", help="grow the corpus")
-    lp.add_argument("kind", choices=["csv", "traceroutes", "rtt"])
+    lp.add_argument("kind", choices=["csv", "traceroutes", "rtt", "bgp"])
     lp.add_argument("path", nargs="?",
                     help="input file (omit to pick from discovered dumps; "
-                         "rtt: defaults to the experiment's city-pair CSV)")
+                         "rtt: defaults to the experiment's city-pair CSV; "
+                         "bgp: to the experiment's prefix->origin CSV)")
     lp.add_argument("--limit", type=int, default=0,
                     help="max traceroutes to read (0 = all)")
     lp.add_argument("--no-resolve", action="store_false", dest="resolve",

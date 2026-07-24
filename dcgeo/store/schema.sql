@@ -62,8 +62,11 @@ CREATE INDEX IF NOT EXISTS idx_netfac_fac ON netfac(fac_id);
 CREATE TABLE IF NOT EXISTS network (
     asn     INTEGER PRIMARY KEY,
     name    TEXT,
-    website TEXT                    -- lets a hostname's domain map to its ASN
-);
+    website TEXT,                   -- lets a hostname's domain map to its ASN
+    org_id  INTEGER                 -- owning org: the ASN->org->facility chain
+);                                  -- (fac_org signal; Lumen owns 49 DCs but
+                                    -- has zero netfac rows)
+CREATE INDEX IF NOT EXISTS idx_network_org ON network(org_id);
 
 -- REFERENCE: which exchange is housed in which facility (PeeringDB ixfac).
 -- An IP inside an exchange LAN narrows the answer to these buildings.
@@ -89,6 +92,21 @@ CREATE TABLE IF NOT EXISTS city_rtt (
     p90     REAL,
     PRIMARY KEY (city_a, cc_a, city_b, cc_b)
 );
+
+-- REFERENCE: BGP origin ASN per announced prefix (majority vote over a RIS
+-- collector's peers; extracted from a bview by experiment/bgp_origin.py,
+-- imported by `learn bgp`). A bare IP's origin ASN -> netfac -> candidate
+-- buildings: the fac_bgp signal in locate/facility.py. agreement < 1.0
+-- flags MOAS/contested prefixes; the signal only trusts unanimous ones.
+CREATE TABLE IF NOT EXISTS prefix_origin (
+    start     BLOB NOT NULL,
+    end       BLOB NOT NULL,
+    version   INTEGER NOT NULL,
+    prefixlen INTEGER NOT NULL,
+    origin    INTEGER NOT NULL,
+    agreement REAL DEFAULT 1.0
+);
+CREATE INDEX IF NOT EXISTS idx_porigin ON prefix_origin(version, start);
 
 -- REFERENCE: the gazetteer — hostname token -> known place. Built by
 -- hostname/gazetteer.py from facility cities + airport codes (+ optional

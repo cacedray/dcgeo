@@ -19,16 +19,35 @@ scrap of facility-level evidence we hold, the same way the city scorer works
     fac_netfac   the hostname's operator (registered domain -> network
                  website -> ASN) is listed as present in this building.
                  Presence lists are broad, so low weight.
+    fac_bgp      the IP's BGP origin ASN (prefix_origin, `learn bgp`) is
+                 present in exactly ONE building of this city — the only
+                 facility-level signal that needs NO hostname at all.
+                 Measured on hostname-proven hops (ASN_FACILITY_FINDINGS):
+                 55% right raw, with every miss coming from a handful of
+                 ASNs now in config.BGP_EXCLUDE_ASNS. fac_bgp_set is the
+                 diluted 2-3-buildings variant (in-set rate 87%, split).
+    fac_org      the operator's ORG (chain ASN -> network.org_id) OWNS this
+                 building — facility.org_id matches. Ownership reaches what
+                 netfac never lists: Lumen's org owns 49 DCs with zero
+                 netfac rows; Hetzner's FSN1/NBG1/HEL1 server campuses are
+                 org-owned only. Measured 78% single-pin on certain truth
+                 (ORG_FACILITY_FINDINGS) -> 0.70; fac_org_set when the org
+                 owns 2-3 in the city. Ownership also GATES fac_code in
+                 place of the curated brand list ("fsn1" matches "Hetzner
+                 Online FSN1" because Hetzner's org owns it).
+    fac_org_sib  a SIBLING ASN of the same org has a netfac row here
+                 (Linode inherits Akamai presence). Measured at/below
+                 netfac strength -> 0.30, and skipped when netfac/BGP
+                 already voted for this building.
     fac_popular  static prior: buildings hosting many networks are far more
                  likely last-hop destinations than empty ones. Scaled by
                  sqrt(tenant count), capped low — a tiebreaker, not evidence.
     fac_lone     it is the only listed facility in the city: whatever lands
                  in this city lands here (as far as PeeringDB knows).
 
-Next week BGP arrives: origin-ASN -> netfac becomes one more signal function
-here (same shape as fac_netfac, fed by announced-prefix data) — nothing else
-changes. That is the contract: one function per evidence kind, all fused the
-same way.
+The contract stands: one signal per evidence kind, all fused the same way.
+fac_bgp does NOT count as hard evidence for the certainty gate — presence
+lists say "this network is in this building", not "this router is".
 """
 from __future__ import annotations
 
@@ -108,6 +127,8 @@ def _fac_codes(name: str) -> set[str]:
 
 
 _POP_CACHE: dict | None = None
+_ASN_FACS: dict = {}                 # origin ASN -> frozenset(netfac fac_ids)
+_ORG_CACHE: dict = {}                # frozenset(chain ASNs) -> (orgs, sib facs)
 
 
 def _popularity(conn) -> dict:
@@ -149,12 +170,13 @@ def rank(conn, city: str, country: str = "", hostname: str | None = None,
 
     `facs` lets bulk callers (the census experiment) pass the city's
     facility rows from a prebuilt index instead of re-scanning the whole
-    facility table per call.
+    facility table per call. Rows must include org_id (the fac_org signal
+    checks ownership per candidate).
     """
     cc = (country or "").upper()
     if facs is None:
         facs = [f for f in conn.execute(
-            "SELECT fac_id, name, city, country, lat, lon, org_name "
+            "SELECT fac_id, name, city, country, lat, lon, org_id, org_name "
             "FROM facility")
             if f["city"] and city_match(f["city"], city)
             and (not cc or (f["country"] or "").upper() == cc)]
@@ -192,22 +214,82 @@ def rank(conn, city: str, country: str = "", hostname: str | None = None,
                 sorted(asns)):
             present[r["fac_id"]].add(r["asn"])
 
+    # BGP origin: which of this city's buildings house the network that
+    # ORIGINATES the IP's prefix? Unanimous-vote prefixes only; excluded
+    # ASNs (measured wrong / hyperscaler peering-only rows) never vote;
+    # 4+ listed buildings say nothing (pure dilution).
+    bgp_asn, bgp_in_city, origin_asn = None, frozenset(), None
+    if ip:
+        po = dbm.lpm_exact(conn, "prefix_origin", ip)
+        if (po and po["agreement"] >= 0.999
+                and po["origin"] not in config.BGP_EXCLUDE_ASNS):
+            origin_asn = po["origin"]
+            fac_ids = _ASN_FACS.get(origin_asn)
+            if fac_ids is None:
+                fac_ids = _ASN_FACS[origin_asn] = frozenset(
+                    r["fac_id"] for r in conn.execute(
+                        "SELECT fac_id FROM netfac WHERE asn=?",
+                        (origin_asn,)))
+            in_city = fac_ids & {f["fac_id"] for f in facs}
+            if 0 < len(in_city) <= 3:
+                bgp_asn, bgp_in_city = origin_asn, frozenset(in_city)
+
+    # The org chain: domain ASNs + BGP origin resolve to their PeeringDB
+    # ORG. The org may OWN buildings outright (a presence link netfac never
+    # lists) and its other ASNs' netfac rows count as sibling presence.
+    chain_asns = set(asns or [])
+    if origin_asn is not None:
+        chain_asns.add(origin_asn)
+    op_orgs, org_sib_ids = frozenset(), frozenset()
+    if chain_asns:
+        key = frozenset(chain_asns)
+        cached = _ORG_CACHE.get(key)
+        if cached is None:
+            q = ",".join("?" * len(chain_asns))
+            op_orgs = frozenset(r["org_id"] for r in conn.execute(
+                f"SELECT DISTINCT org_id FROM network WHERE asn IN ({q}) "
+                f"AND org_id IS NOT NULL", sorted(chain_asns)))
+            if op_orgs:
+                # two indexed lookups, NOT a join: org -> member ASNs
+                # (idx_network_org) -> their netfac rows (idx_netfac_asn)
+                qo = ",".join("?" * len(op_orgs))
+                siblings = [r["asn"] for r in conn.execute(
+                    f"SELECT asn FROM network WHERE org_id IN ({qo})",
+                    sorted(op_orgs)) if r["asn"] not in chain_asns]
+                if siblings:
+                    qa = ",".join("?" * len(siblings))
+                    org_sib_ids = frozenset(
+                        r["fac_id"] for r in conn.execute(
+                            f"SELECT DISTINCT fac_id FROM netfac "
+                            f"WHERE asn IN ({qa})", sorted(siblings)))
+            _ORG_CACHE[key] = (op_orgs, org_sib_ids)
+        else:
+            op_orgs, org_sib_ids = cached
+    n_owned = sum(1 for f in facs if f["org_id"] in op_orgs) if op_orgs else 0
+
     pop = _popularity(conn)
     lone = len(facs) == 1
     scored = []
     for f in facs:
         org_sq = _squash(f["org_name"]) + _squash(f["name"])
+        org_owned = bool(op_orgs) and f["org_id"] in op_orgs
         sigs = []
         for alias in sorted(matched_aliases):
             if any(b in org_sq for b in BRAND_ALIASES[alias]):
                 sigs.append(("fac_brand", config.PRIORS["fac_brand"],
                              f"hostname token '{alias}' names {f['org_name'] or f['name']}"))
                 break
-        if sigs:                                  # codes only count brand-gated
+        # codes count when gated: by a brand token, or by ORG OWNERSHIP —
+        # "fsn1" matches "Hetzner Online FSN1" without hetzner ever being
+        # in the curated alias list, because the operator's org owns it
+        if sigs or org_owned:
             codes = _fac_codes(f["name"]) & parts
             if codes:
                 sigs.append(("fac_code", config.PRIORS["fac_code"],
-                             f"facility code '{sorted(codes)[0]}' in hostname"))
+                             f"facility code '{sorted(codes)[0]}' in hostname"
+                             + ("" if sigs else
+                                " (gated by the operator org owning this "
+                                "building)")))
         if f["fac_id"] in housed:
             names = ", ".join(ix_names[i] for i in sorted(housed[f["fac_id"]]))
             sigs.append(("fac_ixp", config.PRIORS["fac_ixp"],
@@ -216,6 +298,30 @@ def rank(conn, city: str, country: str = "", hostname: str | None = None,
             a = sorted(present[f["fac_id"]])[0]
             sigs.append(("fac_netfac", config.PRIORS["fac_netfac"],
                          f"operator AS{a} lists presence here"))
+        if f["fac_id"] in bgp_in_city:
+            k = len(bgp_in_city)
+            if k == 1:
+                sigs.append(("fac_bgp", config.PRIORS["asn_facility"],
+                             f"BGP origin AS{bgp_asn} is present in only "
+                             f"this building in {city}"))
+            else:
+                sigs.append(("fac_bgp_set", 0.35 if k == 2 else 0.25,
+                             f"BGP origin AS{bgp_asn} is present in {k} "
+                             f"buildings in {city}"))
+        if org_owned:
+            if n_owned == 1:
+                sigs.append(("fac_org", config.PRIORS["fac_org"],
+                             f"the operator's org owns this building — its "
+                             f"only one in {city}"))
+            elif n_owned <= 3:
+                sigs.append(("fac_org_set", 0.35 if n_owned == 2 else 0.25,
+                             f"the operator's org owns {n_owned} buildings "
+                             f"in {city}"))
+        elif (f["fac_id"] in org_sib_ids and f["fac_id"] not in present
+              and f["fac_id"] not in bgp_in_city):
+            sigs.append(("fac_org_sib", config.PRIORS["fac_org_sib"],
+                         "a sibling ASN of the operator's org is present "
+                         "here"))
         if lone:
             sigs.append(("fac_lone", config.PRIORS["fac_lone"],
                          f"only PeeringDB facility in {city}"))

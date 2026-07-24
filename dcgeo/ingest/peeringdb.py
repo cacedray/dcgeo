@@ -6,8 +6,9 @@ exchanges and networks. One dump file fills four tables:
     facility    every datacenter: name, OWNING ORG (the brand: Equinix,
                 Digital Realty, ...), city, building coordinates
     netfac      which ASN is present in which facility
-    network     ASN -> operator name + website (lets `explain` say who
-                AS5511 is, and lets a hostname's domain map to its ASN)
+    network     ASN -> operator name + website + owning org (lets `explain`
+                say who AS5511 is, a hostname's domain map to its ASN, and
+                the fac_org signal walk ASN -> org -> owned facilities)
     ixfac       which exchange is housed in which facility
     ixp_prefix  every exchange's peering-LAN prefix + its metro — the
                 strongest geolocation signal we have
@@ -48,8 +49,9 @@ def build(conn, path: Path | None = None) -> dict:
     conn.execute("DELETE FROM network")
     nets = {n["id"]: n for n in data.get("net", [])}
     conn.executemany(
-        "INSERT OR REPLACE INTO network(asn,name,website) VALUES (?,?,?)",
-        [(n["asn"], n.get("name"), n.get("website"))
+        "INSERT OR REPLACE INTO network(asn,name,website,org_id) "
+        "VALUES (?,?,?,?)",
+        [(n["asn"], n.get("name"), n.get("website"), n.get("org_id"))
          for n in nets.values() if n.get("asn")])
 
     conn.execute("DELETE FROM netfac")

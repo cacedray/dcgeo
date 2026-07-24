@@ -37,4 +37,4 @@ Then:        python -m dcgeo --help      (every command)
 Docs:        README.md · USAGE.md · HOW_IT_WORKS.md · OVERVIEW.md
 """
 
-__version__ = "0.3.0"
+__version__ = "0.5.0"
