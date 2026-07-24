@@ -26,15 +26,15 @@ THE MAP — where things happen:
                                       the `explain` microscope
     learn/        LEARNED KNOWLEDGE   per-operator rules (miner + LLM
                                       proposers), naming templates
-    locate/       EVIDENCE -> VERDICT the signals, the fusion scorer,
-                                      RTT-consistent trace location, and
-                                      the city -> BUILDING facility ranker
-    report/       HUMAN OUTPUT        info, stats, bench, run reports,
+    locate/       EVIDENCE -> VERDICT signals.py -> scoring.py -> verdict.py
+                                      (locate / RTT-checked locate_trace),
+                                      facility.py: city -> BUILDING ranker
+    report/       HUMAN OUTPUT        info, stats, bench, run + indrun,
                                       operator cards, live `traceroute`
 
 Start with:  python -m dcgeo info        (what is configured / reachable?)
 Then:        python -m dcgeo --help      (every command)
-Docs:        README.md · USAGE.md · HOW_IT_WORKS.md · OVERVIEW.md
+Docs:        README.md (start) · USAGE.md (commands) · HOW_IT_WORKS.md (design)
 """
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"

@@ -127,6 +127,12 @@ def cmd_run(conn, args):
     runmod.run(args)
 
 
+def cmd_indrun(conn, args):
+    """Independent run: fresh DB + the newest of every dump, zero prior state."""
+    from .report import indrun
+    indrun.run(args)
+
+
 def cmd_bench(conn, args):
     from .report import bench
     bench.run(conn, args)
@@ -145,6 +151,12 @@ def cmd_info(conn, args):
 def cmd_dumps(conn, args):
     from .ingest import dumps
     dumps.list_dumps(args.kind)
+
+
+def cmd_fetch(conn, args):
+    """Download the newest dumps — all outgoing calls live in ingest/fetch.py."""
+    from .ingest import fetch
+    fetch.fetch(args.kind, dry=args.dry)
 
 
 def cmd_traceroute(conn, args):
@@ -179,7 +191,16 @@ def main(argv=None):
 
     dp = sub.add_parser("dumps", help="list the dump files dcgeo can find")
     dp.add_argument("kind", nargs="?", choices=sorted(("traceroute", "peeringdb",
-                                                       "ipinfo")))
+                                                       "ipinfo", "bgp")))
+
+    fe = sub.add_parser("fetch", help="download the newest dumps (atlas, "
+                                      "peeringdb, bgp; ipinfo once a token "
+                                      "is configured)")
+    fe.add_argument("kind", nargs="?", default="all",
+                    choices=["all", "traceroute", "atlas", "peeringdb",
+                             "ipinfo", "bgp"])
+    fe.add_argument("--dry", action="store_true",
+                    help="show what would be downloaded, download nothing")
 
     lp = sub.add_parser("learn", help="grow the corpus")
     lp.add_argument("kind", choices=["csv", "traceroutes", "rtt", "bgp"])
@@ -247,6 +268,33 @@ def main(argv=None):
     rn.add_argument("--min-hosts", type=int, default=20, dest="min_hosts")
     rn.add_argument("--min-acc", type=float, default=0.7, dest="min_acc")
 
+    ir = sub.add_parser("indrun",
+                        help="independent run: fresh DB + newest dumps (atlas, "
+                             "peeringdb, ipinfo, bgp), zero prior state")
+    ir.add_argument("limit", type=lambda s: int(float(s)), nargs="?", default=0,
+                    help="max traceroutes (0 = whole dump)")
+    ir.add_argument("--dump", type=Path, default=None,
+                    help="traceroute dump (default: newest discovered)")
+    ir.add_argument("--peeringdb", type=Path, default=None,
+                    help="PeeringDB dump (default: newest discovered)")
+    ir.add_argument("--ipinfo", type=Path, default=None,
+                    help="IPinfo dump (default: newest discovered)")
+    ir.add_argument("--bgp", type=Path, default=None,
+                    help="prefix->origin table (default: experiment output "
+                         "if present, else skipped)")
+    ir.add_argument("--fetch", action="store_true", dest="do_fetch",
+                    help="download the newest dumps first (ingest/fetch.py); "
+                         "default is newest local files only")
+    ir.add_argument("--rtt", action="store_true",
+                    help="also import measured city-pair RTTs (prior "
+                         "knowledge from an earlier dump — off by default)")
+    ir.add_argument("--ipinfo-limit", type=lambda s: int(float(s)), default=0,
+                    dest="ipinfo_limit",
+                    help="stop the IPinfo pass after N prefixes (smoke test)")
+    ir.add_argument("--allow-empty", action="store_true", dest="allow_empty")
+    ir.add_argument("--min-hosts", type=int, default=20, dest="min_hosts")
+    ir.add_argument("--min-acc", type=float, default=0.7, dest="min_acc")
+
     st = sub.add_parser("stats", help="corpus statistics, in depth")
     st.add_argument("--json", action="store_true", help="machine-readable output")
     st.add_argument("--top", type=int, default=15,
@@ -265,10 +313,11 @@ def main(argv=None):
 
     args = ap.parse_args(argv)
     conn = dbm.connect(args.db)
-    {"init": cmd_init, "info": cmd_info, "dumps": cmd_dumps, "learn": cmd_learn,
+    {"init": cmd_init, "info": cmd_info, "dumps": cmd_dumps, "fetch": cmd_fetch,
+     "learn": cmd_learn,
      "learn-rules": cmd_learn_rules, "find": cmd_find, "explain": cmd_explain,
-     "operator": cmd_operator, "run": cmd_run, "stats": cmd_stats,
-     "bench": cmd_bench, "traceroute": cmd_traceroute,
+     "operator": cmd_operator, "run": cmd_run, "indrun": cmd_indrun,
+     "stats": cmd_stats, "bench": cmd_bench, "traceroute": cmd_traceroute,
      "serve": cmd_serve}[args.cmd](conn, args)
 
 

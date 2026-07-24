@@ -1,243 +1,169 @@
-# dcgeo — How It Works & What's Implemented
+# dcgeo — how it works
 
-This document explains the **architecture** (how a verdict is produced) and the
-**current implementation status** (what's built, what's reserved, what's next). If
-you need to explain "where the project is right now," this is the page.
+The problem: take a traceroute hop — an **IP** and its **reverse-DNS name** —
+and say where it is: the **city** first, then the **building** (PeeringDB
+facility), with a calibrated confidence and the evidence that produced it.
 
----
-
-## 1. The problem, in one sentence
-
-Take a traceroute hop — an **IP** and its **reverse-DNS name** — and place it at a
-**city/metro with a calibrated confidence**. That city is the precondition for
-naming the **datacenter** the hop sits in. Almost every datacenter is already known
-(PeeringDB); the hard part is deciding *which one a given hop ends in*, from
-scattered, noisy hints.
-
----
-
-## 2. Data flow (the pipeline)
+## Pipeline
 
 ```
- traceroute dump ─▶ unique hop IPs ─▶ zDNS reverse-DNS ─▶ PTR hostnames
-        │                                                       │
-        ▼                                                       ▼
- ┌──────────────────────── STATE DB (SQLite, schema.sql) ───────────────────┐
- │  observation      every (ip, hostname) seen — the learning corpus + cache │
- │  ixp_prefix       PeeringDB peering-LAN ranges (BLOB keys → v4/v6 LPM)    │
- │  gazetteer        token → city/airport (facility cities + IATA + opt.)    │
- │  operator_rule    learned per-operator naming regex                       │
- │  ip_location      exact-IP IPinfo points (O(1) truth / anchor)            │
- │  prefix_location  IPinfo CIDR ranges (LPM)                                │
- │  facility         PeeringDB datacenters (the answer set)                  │
+ traceroute dump ──▶ unique hop IPs ──▶ zdns reverse-DNS ──▶ PTR hostnames
+        │                                                        │
+        ▼                                                        ▼
+ ┌──────────────── STATE DB (SQLite, store/schema.sql) ─────────────────────┐
+ │ observation  every (ip,hostname) seen     facility     PeeringDB buildings│
+ │ ixp_prefix   exchange peering LANs        gazetteer    token → place      │
+ │ ip_location / prefix_location  IPinfo     operator_rule  learned naming   │
+ │ prefix_origin  BGP prefix → origin ASN    city_rtt     measured RTT pairs │
  └───────────────────────────────────────────────────────────────────────────┘
         │
-        ▼          three independent signal extractors (signals.py)
-   ┌─────────┐   ┌──────────────────────────────┐   ┌──────────┐
-   │  IXP    │   │            DNS               │   │  IPinfo  │
-   │ peering │   │ tokenize → gazetteer+decoders │   │ exact-IP │
-   │ LAN LPM │   │ + learned operator rules      │   │ then CIDR│
-   └────┬────┘   └───────────────┬──────────────┘   └────┬─────┘
-        └──────────────┬─────────┴───────────────────────┘
-                       ▼
-              ┌──────────────────┐
-              │  FUSION SCORER   │  group by city · noisy-OR · keep conflicts
-              │   (scoring.py)   │
-              └────────┬─────────┘
-                       ▼
-        { city, country, lat/lon, probability, radius_km,
-          sources, conflicts, evidence }
+        ▼   locate/signals.py — every signal emits the same Candidate shape
+   ┌─────────┐  ┌──────────────────┐  ┌──────────┐  ┌──────────────────┐
+   │   IXP   │  │       DNS        │  │  IPinfo  │  │  RTT (in traces) │
+   │ LAN LPM │  │ tokens + rules   │  │ IP, CIDR │  │ physics veto /   │
+   │         │  │ via gazetteer    │  │          │  │ corroborate      │
+   └────┬────┘  └────────┬─────────┘  └────┬─────┘  └────────┬─────────┘
+        └────────────────┴─────────┬───────┴─────────────────┘
+                                   ▼   locate/scoring.py
+                  fusion: group by city · noisy-OR · keep conflicts
+                                   ▼
+              {city, country, probability, radius_km, evidence}
+                                   ▼   locate/facility.py
+              rank the city's facilities (brand · code · ixp ·
+              netfac · bgp · org) → building list or [CERTAIN]
 ```
 
-**Key idea — every signal emits the same thing.** A `Candidate`
-`(city, country, lat, lon, source, weight, detail)`. The scorer doesn't care which
-signal produced it, so adding a new signal is just "write one `from_*` function."
+Two design rules keep it extensible:
 
-> **IPinfo plays two roles.** In production (`find`/`serve`) it's a signal like any
-> other. In the benchmark (`bench`/`run`) it is **held out as ground truth** and is
-> *not* fed to the scorer — that's how accuracy is measured honestly.
+- **Every signal emits `Candidate(city, country, lat, lon, source, weight,
+  detail)`** — adding a signal is one `from_*` function, the scorer never
+  changes.
+- **IPinfo plays two roles**: a signal in production (`find`/`serve`), the
+  held-out answer key in evaluation (`bench`/`run`) — accuracy is measured
+  honestly.
 
----
+## City signals
 
-## 3. The signals (`locate/signals.py`, `locate/__init__.py`)
-
-| Signal | How it places a hop | Prior weight |
+| signal | how it places a hop | weight |
 |---|---|---|
-| **IXP** (`from_ixp`) | longest-prefix match of the IP against PeeringDB peering-LAN ranges → exchange metro. Works on hops **with no rDNS at all**. | `0.90` |
-| **DNS** (`from_dns`) | tokenize the PTR name, resolve tokens via the gazetteer + pattern decoders + learned operator rules (see §4) | `0.25–0.85` per type |
-| **IPinfo** (`from_ipinfo`) | exact-IP point lookup, else CIDR range LPM | `0.85` |
-| **RTT** (`locate_trace`) | *contextual* — only exists inside a whole traceroute: light in fiber covers ~100 km per RTT-ms, so the delta to a confidently-located neighbour hop bounds where this hop can be. Impossible candidate cities are **vetoed** (weight ×0.25); cities that fit a measured pair (`city_rtt`, 14.7k pairs from 56M deltas) or sit within a tiny delta are **corroborated**. | veto ×0.25 / corroborate `0.60` |
+| `ixp` | IP longest-prefix-matched into a PeeringDB exchange LAN → exchange metro; works without any rDNS | 0.90 |
+| `ipinfo` | exact-IP point, else CIDR match | 0.85 |
+| `dns` | tokenize the PTR name → gazetteer + decoders + learned rules (below) | 0.25–0.85 |
+| `rtt` | only inside a whole trace (`locate_trace`): light in fiber ≈ 100 km per RTT-ms, so the delta to a confident neighbour hop bounds where this hop can be — impossible cities vetoed (weight ×0.25), fitting ones corroborated | 0.60 |
 
-The RTT check runs across anchors too — an anycast IP whose database
-location says Brisbane while it answers 1 ms after a Frankfurt hop gets
-vetoed by physics (measured: 39% of ≥200 km city pairs in the corpus have
-physically impossible median deltas, i.e. one side is mislocated —
-`experiment/RTT_CITY_FINDINGS.md`).
+DNS token sources, strongest first (a token can be a whole label or a 4–6
+char window; windows go only to the CLLI decoder):
 
-**From city to building** (`locate/facility.py`): once a city verdict
-stands, its PeeringDB facilities are ranked with the same noisy-OR pattern —
-hostname brand tokens (`eqx`→Equinix, weight 0.75, measured 79–84%
-city-consistent in `experiment/DC_TOKEN_FINDINGS.md`), brand-gated facility
-codes (`ny6`, 0.80; metro codes may cross city lines: Equinix NY6 is in
-Secaucus), exchange↔building links (`ixfac`, 0.45), operator presence
-(`netfac` via the network's website domain, 0.35), tenant-count prior
-(≤0.25). Next week's BGP origin→facility data becomes one more signal
-function here — nothing else changes.
-
----
-
-## 4. The DNS signal in detail
-
-### 4a. Tokenizer (`hostname/tokenize.py`) — over-generate, let the scorer decide
-The hostname is lowercased, split on `.` then `-`, and `[a-z]+` runs are pulled into
-**two tiers**:
-
-- **`full`** — whole alpha labels (≥2 chars, minus interface/noise words like `ae`,
-  `xe`, `net`, `com`). Looked up in the gazetteer **and** the decoders.
-- **`windows`** — 4/5/6-char *heads* of runs longer than 6 chars (e.g. `bltmmd` out
-  of `bltmmdch`). Fed **only** to the CLLI decoder — deliberately *not* the city/
-  airport gazetteer, which would collide wildly (`aka` from `akamaitechnologies`).
-
-The old conservative `tokenize()` is kept verbatim as the `legacy` benchmark
-baseline. The `full` tier reproduces it; `windows` is the new, additive capability.
-
-### 4b. Where a token resolves (the 8 DNS sources)
-
-| Source | Meaning | Weight | Produced by |
-|---|---|---|---|
-| `operator_rule` | learned per-operator naming rule | 0.85 | `learn/rules.py` |
-| `dns_clli` | 6-char CLLI code (`bstnma`→Boston, MA) | 0.80 | `hostname/decode.py` |
-| `dns_locode` | UN/LOCODE 5-char (if dataset present) | 0.80 | `hostname/gazetteer.py` |
-| `dns_airport` | IATA code of a facility city | 0.62 | `hostname/gazetteer.py` |
-| `dns_city` | city-name word | 0.55 | `hostname/gazetteer.py` |
-| `dns_metro` | IATA metro code (`lon`, `par`, `nyc`) | 0.48 | `hostname/decode.py` |
-| `dns_region` | region/state code (`nsw`, `tas`) | 0.45 | `hostname/decode.py` |
-| `dns_country` | bare 2-letter country code — consistency only | 0.25 | `hostname/decode.py` |
-
-(`dns_airport_other` at 0.30 exists for the optional "all airports" mode.) Weights
-under 0.5 (metro/region/country) **cannot place a hop on their own** — they only
-matter when something else corroborates them.
-
-### 4c. Operator rules (`learn/rules.py`) — the learned part
-Group hosts by registered domain (`domains.py`), find the label + hint-type whose
-decoding most often reproduces a confident anchor (IPinfo/IXP), store a regex, apply
-it at high weight. A rule also **disambiguates** — e.g. a Telstra rule that knows
-`tas` is the *state* Tasmania suppresses the spurious "Tashkent airport" reading.
-Proposals come from the algorithmic miner **or** an LLM (`learn/llm.py` — Claude or local Ollama,
-`claude-opus-4-8`); **both are validated against the anchors before storing.**
-
----
-
-## 5. The fusion scorer (`locate/scoring.py`)
-
-Combine agreeing evidence so confidence **compounds**, and surface disagreement
-instead of hiding it.
-
-1. **Group by place** — bucket candidates by normalized city (accent/punctuation-
-   folded), or by country if they carry no city.
-2. **One weight per source** — within a group, duplicate sources collapse to their
-   max (two Frankfurt airport tokens count once).
-3. **Noisy-OR within the group** — `p = 1 − ∏(1 − wᵢ)`, each `wᵢ` capped at 0.99.
-   Independent agreement pushes toward 1.0.
-   *Example:* operator rule (0.85) + airport token (0.62) →
-   `1 − 0.15·0.38 = 0.943`.
-4. **Country-consistency boost** — up to two `0.10` boosters from sources that agree
-   on the *country* but aren't already in the winning city group (e.g. a bare `de`
-   backing Frankfurt).
-5. **Pick winner, keep conflicts** — highest-probability group wins; the next few
-   are returned as `conflicts`. `radius_km` = 25 if an IXP/IPinfo anchor backs the
-   verdict, else 50.
-
----
-
-## 6. Module map (one folder per responsibility)
-
-| Where | Responsibility | Status |
+| source | example | weight |
 |---|---|---|
-| `config.py` | every path + tunable, env-overridable | ✅ |
-| `candidate.py` | the one data shape all signals emit | ✅ |
-| `store/` (`db.py`, `schema.sql`) | SQLite state, v4/v6 longest-prefix match | ✅ |
-| `ingest/dumps.py` | dump discovery + interactive picker | ✅ |
-| `ingest/atlas.py` + `ingest/ptr.py` | Atlas parsing + zdns bulk reverse-DNS (in-package) | ✅ |
-| `ingest/peeringdb.py` | build `facility`/`network`/`netfac`/`ixp_prefix` | ✅ |
-| `ingest/ipinfo.py` | stream the IPinfo dump → `ip_location` | ✅ |
-| `ingest/corpus.py` | `learn` bodies: CSV seeding + traceroute ingest | ✅ |
-| `hostname/tokenize.py` | hostname → token tiers (full / windows) | ✅ |
-| `hostname/gazetteer.py` | token → city/airport lookup (+ joined cities, opt. GeoNames/LOCODE) | ✅ |
-| `hostname/decode.py` | pattern decoders (CLLI, region, metro, country) | ✅ |
-| `hostname/places.py` | token → located Candidate (shared by signal + rules) | ✅ |
-| `hostname/parts.py` | structural label meanings (interface/role/access/ASN/embedded IP) | ✅ |
-| `hostname/explain.py` | the `explain` microscope (label-by-label reading) | ✅ |
-| `learn/rules.py` | mine → validate → store → apply per-operator rules | ✅ |
-| `learn/templates.py` | per-operator naming templates (hostname grammar) | ✅ |
-| `learn/llm.py` | LLM proposers: Claude API + local Ollama, validated downstream | ✅ |
-| `locate/signals.py` | the signal extractors (`from_ixp/from_dns/from_ipinfo`) | ✅ (3 of N) |
-| `locate/scoring.py` | fusion scorer (noisy-OR, conflicts, deterministic ties) | ✅ |
-| `report/run.py` | end-to-end `run` → long report + run_log | ✅ |
-| `report/info.py` / `stats.py` / `bench.py` / `operator.py` | the reporting commands | ✅ |
-| `cli.py` / `api.py` | command-line + FastAPI surface | ✅ |
+| `operator_rule` — learned per-operator rule | Telstra: `tas` = Tasmania | 0.85 |
+| `dns_clli` — 6-char CLLI code | `bstnma` → Boston MA | 0.80 |
+| `dns_locode` — UN/LOCODE | `usnyc` | 0.80 |
+| `dns_airport` — IATA of a facility city | `fra` | 0.62 |
+| `dns_city` — city name written out | `frankfurt` | 0.55 |
+| `dns_metro` — IATA metro code | `lon`, `par` | 0.48 |
+| `dns_region` — region/state code | `nsw` | 0.45 |
+| `dns_country` — bare country code | `de` | 0.25 |
 
----
+Weights < 0.5 can never place a hop alone — they only count as corroboration.
 
-## 7. Implementation status — what's done, what's next
+**Operator rules** (`learn/rules.py`): group hosts by registered domain, find
+the label + hint type that most often reproduces a confident anchor
+(IPinfo/IXP), store a regex, apply at 0.85. Proposers — the algorithmic
+miner or an LLM (`learn/llm.py`, Claude / local Ollama) — are all validated
+against the anchors before anything is stored.
 
-### ✅ Phase 1 — foundation
-Corpus DB, PeeringDB references, gazetteer, the IXP + DNS + IPinfo-seed signals, the
-fusion scorer, and the CLI/API. The skeleton that everything plugs into.
+## Facility signals (city → building)
 
-### ✅ Phase 2 — DNS upgrade
-The over-generating two-tier tokenizer + pattern decoders (CLLI, region/state, IATA
-metro, country-code consistency), confidence-calibrated fusion weights, and the
-`bench` command for honest A/B vs the old behaviour.
+Once a city verdict stands, `locate/facility.py` ranks that city's PeeringDB
+facilities with the same noisy-OR pattern:
 
-### ✅ Phase 3 — learning
-AI-learned per-operator naming conventions: `learn-rules` with the algorithmic
-miner and TWO `--llm` proposers (Claude API and a free local model via Ollama,
-default `qwen3:8b`), all validated against the IXP/IPinfo anchors, stored in
-`operator_rule`, applied at high weight in the DNS signal. Plus the structural
-side: per-operator **naming templates** (`learn/templates.py`, shown by
-`operator <domain>`) and the **`explain`** command that reads one hostname
-label by label (geo + interface + role + ASN + embedded IP).
+| signal | evidence | weight |
+|---|---|---|
+| `fac_code` | hostname carries the operator's facility code (`fr5`, `ny6`) — gated by brand or org presence | 0.80 |
+| `fac_brand` | hostname names the building operator (`eqx` → Equinix) | 0.75 |
+| `fac_org` | the hop operator's org OWNS the only org-owned facility in the city (sibling-ASN chain via PeeringDB org) | 0.70 |
+| `fac_bgp` | the IP's BGP origin ASN (`prefix_origin`) has exactly one `netfac` presence in the city; `BGP_EXCLUDE_ASNS` bars hyperscalers + measured-wrong ASNs | 0.55 |
+| `fac_ixp` | the IP's exchange is housed in this building (`ixfac`) | 0.45 |
+| `fac_netfac` | hostname's operator lists presence here (`netfac`) | 0.35 |
+| `fac_org_sib` / `fac_bgp_set` / `fac_org_set` | weaker variants: sibling presence, 2–3-way candidate sets | 0.25–0.35 |
+| `fac_lone` | only listed facility in the city | 0.30 |
 
-### ✅ 0.2.0 overhaul (2026-07)
-One folder per responsibility (`store/ ingest/ hostname/ learn/ locate/
-report/`), the package made self-contained (Atlas parsing + zdns calling moved
-in — the Docker image can now learn), reports under `out/reports/` with
-timestamped names + a `run_log` table, `info` and a deep `stats`, dump
-discovery + picker (`dumps`, path-less `learn`/`run`), and a determinism fix:
-scoring ties no longer depend on the process hash seed, so `bench` numbers
-are reproducible run-to-run.
+`[CERTAIN]` needs hard evidence — `fac_brand`/`fac_code`/`fac_ixp`;
+presence-derived signals (`fac_bgp`, `fac_org`, …) rank but never certify.
 
-### ⛔ Phase 4 — IP-side signals & rigor (NOT yet implemented — the current frontier)
-- **New signals:** BGP-origin → facility, neighbour /24 "borrow", RTT-based bounds.
-  *(Priors `asn_facility=0.55` and `neighbor=0.45` are already reserved in
-  `config.py`, but there are no `from_asn_facility` / `from_neighbor` extractors in
-  `locate/signals.py` yet — they're placeholders.)*
-- **Full IPinfo CIDR import** into `prefix_location` (today IPinfo truth is mainly
-  exact-IP points seeded during ingest/run).
-- **Destination / last-hop datacenter resolution** — going from city all the way to
-  the specific PeeringDB `fac` (the original end goal).
-- **Held-out train/test split** for rule evaluation (today rules are validated on
-  the same anchors the bench draws from — low-capacity per-domain rules generalize,
-  but a host-level split is the next rigor step).
-- **Fuller CLLI / region gazetteers** — currently the main limiter on how many
-  operators the rule miner can cover.
+## Fusion (`locate/scoring.py`)
 
----
+1. **Group by place** — candidates bucketed by normalized city (country if
+   no city).
+2. **One weight per source** — duplicates within a group collapse to their max.
+3. **Noisy-OR**: `p = 1 − ∏(1 − wᵢ)`, capped at 0.99 each. Agreement
+   compounds: rule 0.85 + airport 0.62 → `1 − 0.15·0.38 = 0.943`.
+4. **Country boost** — up to two +0.10 boosters from sources agreeing on the
+   country only.
+5. **Winner + conflicts** — best group wins, runners-up returned as
+   `conflicts`, never hidden. `radius_km` 25 with an IXP/IPinfo anchor, else 50.
 
-## 8. Where the project stands (the "current situation")
+## Module map — where does X happen?
 
-**Phases 1–3 are built and measured.** On the ~11.6M-traceroute dump, scored against
-held-out IPinfo, the combined system locates **128,436 hops** (≈ +44% over the old
-boolean pipeline's 89,354) **and** attaches a calibrated confidence to each:
+| file | responsibility |
+|---|---|
+| `cli.py` / `api.py` | argument parsing + dispatch / FastAPI wrapper |
+| `config.py` | every path + tunable + the `PRIORS` weights |
+| `candidate.py` | the `Candidate` dataclass all signals emit |
+| `store/db.py`, `schema.sql` | SQLite connect, upserts, v4/v6 longest-prefix match |
+| `ingest/dumps.py` | dump discovery + interactive picker |
+| `ingest/fetch.py` | the ONE outgoing file: download atlas / peeringdb / bgp (+ ipinfo with a token) |
+| `ingest/atlas.py` / `ptr.py` | Atlas dump parsing / zdns bulk reverse-DNS |
+| `ingest/peeringdb.py` | facilities, networks, netfac, orgs, exchange LANs |
+| `ingest/ipinfo.py` | IPinfo stream → `ip_location` |
+| `ingest/corpus.py` | `learn csv` / `learn traceroutes` bodies |
+| `ingest/rtt.py` / `bgp.py` | `learn rtt` → `city_rtt` / `learn bgp` → `prefix_origin` |
+| `hostname/tokenize.py` | hostname → token tiers (full labels / windows) |
+| `hostname/gazetteer.py` | token → city/airport tables (+ GeoNames/LOCODE) |
+| `hostname/decode.py` | CLLI / region / metro / country decoders |
+| `hostname/places.py` | token → located Candidate (shared by signal + rules) |
+| `hostname/domains.py` / `parts.py` | registered domain / structural label meanings |
+| `hostname/explain.py` | the `explain` microscope |
+| `learn/rules.py` / `templates.py` / `llm.py` | rule mining + validation / naming templates / LLM proposers |
+| `locate/signals.py` | `from_ixp` / `from_dns` / `from_ipinfo` |
+| `locate/scoring.py` | the noisy-OR fusion |
+| `locate/verdict.py` | `locate()` and RTT-checked `locate_trace()` |
+| `locate/facility.py` | city → building ranking + certainty gate |
+| `report/run.py` / `bench.py` | end-to-end evaluation / DNS-only benchmark |
+| `report/indrun.py` | independent run: fresh DB + newest dumps → `run` pipeline |
+| `report/trace.py` | the live `traceroute` command |
+| `report/info.py` / `stats.py` / `operator.py` / `text.py` | panels, stats, operator cards, shared text helpers |
 
-| Confidence | Coverage | City ok | Country ok | Median error |
+## Measured
+
+City level, 11.6M-traceroute dump vs held-out IPinfo (`run`):
+
+| threshold | coverage | city ok | country ok | median err |
 |---|---|---|---|---|
-| `p ≥ 0.0` (all) | 20.0% | 70.1% | 80.6% | 8 km |
-| `p ≥ 0.5` | 18.9% | 70.3% | 80.8% | 8 km |
-| **`p ≥ 0.7`** | **8.1%** | **85.9%** | **93.2%** | **7 km** |
+| p ≥ 0.0 | 20.0% | 70.1% | 80.6% | 8 km |
+| **p ≥ 0.7** | **8.1%** | **85.9%** | **93.2%** | **7 km** |
 
-The probability is **honest**: raising the threshold trades coverage for precision
-exactly as it should — that high-confidence tier is what would feed datacenter
-selection. **Phase 4 (IP-side signals + evaluation rigor + datacenter-level
-resolution) is the active work.**
+The probability is honest: raising the threshold trades coverage for
+precision. IXP alone cross-checked against IPinfo: 96% country, 89% city,
+14 km median. Building level (2026-07 dump): BGP origin + org chain give
+**18,918 destinations** building-level evidence (was 84 with hostname
+evidence alone) and **2,277 hops** a `[CERTAIN]` building — details in
+`experiment/ASN_FACILITY_FINDINGS.md` and `experiment/ORG_FACILITY_FINDINGS.md`.
+
+## Status
+
+| version | shipped |
+|---|---|
+| 0.1–0.2 | corpus DB + references, IXP/DNS/IPinfo signals, noisy-OR fusion, CLI/API; two-tier tokenizer + CLLI/region/metro decoders; learned operator rules (miner + Claude/Ollama proposers, anchor-validated), templates, `explain`, deterministic `bench` |
+| 0.3.0 | RTT: `learn rtt` (56M deltas → 14.7k city pairs), veto/corroborate in `locate_trace`; facility ranker (brand/code/ixp/netfac); live `traceroute` command |
+| 0.4.0 | BGP: `learn bgp` → `prefix_origin` (RIS bview), `fac_bgp` signal + exclusion list |
+| 0.5.0 | org chain: `fac_org`/`fac_org_sib`, org-gated `fac_code` |
+| 0.6.0 | `indrun` (independent end-to-end run — fresh DB, newest of every dump, zero prior state) + `fetch` (all outgoing data collection in `ingest/fetch.py`, incl. bview→prefix_origin extraction ported into `ingest/bgp.py`) |
+
+Open next (ranked in the BGP week plan):
+
+- per-ASN / per-org **learned accuracies** instead of the flat 0.55 / 0.70 priors
+- **cloud prefix → region feeds** (AWS/GCP/Azure publish their ranges) for the excluded hyperscalers
+- **penultimate-hop transfer** — the last located hop vouches for the destination
+- held-out train/test split for rule evaluation; fuller CLLI/region gazetteers

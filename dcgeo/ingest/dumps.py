@@ -7,6 +7,7 @@ for the file kinds dcgeo eats, newest first:
     traceroute   traceroute*.bz2            (RIPE Atlas daily dumps)
     peeringdb    peeringdb*.json[.bz2]      (PeeringDB full dump)
     ipinfo       ipinfo*.json.gz            (IPinfo location dump)
+    bgp          bgp_prefix_origin*.csv.gz  (extracted RIS prefix->origin)
 
 `pick()` is what `learn traceroutes` and `run` call when you don't pass a
 path: in a terminal it shows a numbered menu (Enter = newest); in a script/
@@ -26,6 +27,7 @@ KINDS = {
     "traceroute": ("traceroute*.bz2",),
     "peeringdb": ("peeringdb*.json.bz2", "peeringdb*.json"),
     "ipinfo": ("ipinfo*.json.gz", "ipinfo*.mmdb"),
+    "bgp": ("bgp_prefix_origin*.csv.gz",),
 }
 
 

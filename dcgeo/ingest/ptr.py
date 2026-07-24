@@ -11,11 +11,18 @@ resolutions from the old and new systems are directly comparable.
 
 Environment knobs:
     ZDNS_CMD          how to start zdns   (default: docker run --rm -i zdns-bp)
-    ZDNS_NAMESERVERS  recursive resolvers (default: 1.1.1.1,8.8.8.8,9.9.9.9;
+    ZDNS_NAMESERVERS  recursive resolvers (default: 8 across four providers —
+                      Cloudflare, Google, Quad9, OpenDNS. Public resolvers
+                      rate-limit per (source IP, resolver), so spreading the
+                      rotation across providers multiplies the aggregate cap;
                       empty string = zdns --iterative, no shared resolver).
                       On an HPC point this at a local resolver (unbound) to
                       keep recall without hammering public resolvers.
-    ZDNS_THREADS      parallel lookups    (default 1000)
+    ZDNS_THREADS      parallel lookups    (default 2000; the wall-clock is
+                      dominated by dead PTR zones timing out, and threads are
+                      what hides that tail. Each thread is one in-flight UDP
+                      flow in your router's NAT table — go higher only if the
+                      router keeps up)
     ZDNS_RETRIES      per-query retries   (default 3)
 
 If zdns cannot start at all we fall back to Python's gethostbyaddr in a
@@ -32,8 +39,13 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 ZDNS_CMD = os.environ.get("ZDNS_CMD", "docker run --rm -i zdns-bp")
-ZDNS_THREADS = int(os.environ.get("ZDNS_THREADS", "1000"))
-ZDNS_NAMESERVERS = os.environ.get("ZDNS_NAMESERVERS", "1.1.1.1,8.8.8.8,9.9.9.9")
+ZDNS_THREADS = int(os.environ.get("ZDNS_THREADS", "2000"))
+ZDNS_NAMESERVERS = os.environ.get(
+    "ZDNS_NAMESERVERS",
+    "1.1.1.1,1.0.0.1,"                    # Cloudflare
+    "8.8.8.8,8.8.4.4,"                    # Google (~1500 qps per source IP)
+    "9.9.9.9,149.112.112.112,"            # Quad9
+    "208.67.222.222,208.67.220.220")      # OpenDNS
 ZDNS_RETRIES = int(os.environ.get("ZDNS_RETRIES", "3"))
 _FALLBACK_WORKERS = 500
 

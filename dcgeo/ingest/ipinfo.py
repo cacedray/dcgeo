@@ -9,16 +9,26 @@ bisects. Longest prefix wins when several lines cover the same IP.
 
 Results land in the ip_location table (source='ipinfo') — used as a normal
 signal by `find`, and as the held-out ground truth by `run`/`bench`.
+
+The scan itself has a fast path: the compiled helper (../dcgeo-parse,
+`ipinfo` mode) does the same streaming pass with parallel line processing
+(~10x). The helper replicates the scan bit-for-bit (verified by set-diff);
+this file's pure-Python scan remains the fallback and the semantic
+reference. The insert is always done here.
 """
 from __future__ import annotations
 
 import gzip
 import ipaddress
 import json
+import os
 import re
+import shlex
+import subprocess
 import sys
 import time
 from bisect import bisect_left, bisect_right
+from pathlib import Path
 
 NET_RE = re.compile(rb'"network"\s*:\s*"([^"]+)"')
 
@@ -43,10 +53,42 @@ def _net_bounds(network: str):
         return None
 
 
-def fill_ip_locations(conn, ips, dump, limit: int = 0) -> int:
-    """Locate every IP in `ips` via the dump; rewrite ip_location. Returns how
-    many of the IPs got a location. `limit` stops after N prefix lines (for
-    smoke tests only — a partial pass means partial truth)."""
+def _scan_helper(ips, dump, limit: int):
+    """The compiled scan: hop IPs via stdin, JSON hit rows back. Returns
+    {ip: (city, cc, lat, lon)} or None when the helper can't run."""
+    dump = Path(dump)
+    tmpl = os.environ.get("DCGEO_IPINFO_CMD")
+    if tmpl:
+        cmd = shlex.split(
+            tmpl.format(dir=dump.parent, name=dump.name, path=dump,
+                        limit=limit),
+            posix=(os.name != "nt"))
+    else:
+        cmd = ["docker", "run", "--rm", "-i", "-v", f"{dump.parent}:/data:ro",
+               "dcgeo-parse", "ipinfo", f"/data/{dump.name}",
+               "--limit", str(limit)]
+    try:
+        r = subprocess.run(cmd, input="\n".join(ips), capture_output=True,
+                           text=True, encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    if r.returncode != 0:
+        return None
+    loc = {}
+    for line in r.stdout.splitlines():
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            return None                    # corrupt output: trust nothing
+        loc[row["ip"]] = (row["city"], row["cc"], row["lat"], row["lon"])
+    return loc
+
+
+def _scan_python(ips, dump, limit: int) -> dict:
+    """The reference scan (see module docstring): one streaming pass,
+    regex-before-parse, longest prefix wins."""
     fam = {4: [], 6: []}
     for ip in ips:
         v = ipaddress.ip_address(ip)
@@ -93,6 +135,22 @@ def fill_ip_locations(conn, ips, dump, limit: int = 0) -> int:
             if lines % 10_000_000 == 0:
                 print(f"    {lines:,} prefixes scanned · {len(loc):,} hops "
                       f"located ({time.monotonic() - t0:,.0f}s)", file=sys.stderr)
+    return loc
+
+
+def fill_ip_locations(conn, ips, dump, limit: int = 0) -> int:
+    """Locate every IP in `ips` via the dump; rewrite ip_location. Returns how
+    many of the IPs got a location. `limit` stops after N prefix lines (for
+    smoke tests only — a partial pass means partial truth)."""
+    loc = _scan_helper(ips, dump, limit)
+    if loc is not None:
+        print(f"    ipinfo scan: dcgeo-parse helper ({len(loc):,} located)",
+              file=sys.stderr)
+    else:
+        print("    ipinfo scan: pure Python (helper unavailable — build it "
+              "with: docker build -t dcgeo-parse dcgeo-parse/)",
+              file=sys.stderr)
+        loc = _scan_python(ips, dump, limit)
 
     conn.execute("DELETE FROM ip_location")
     conn.executemany(
