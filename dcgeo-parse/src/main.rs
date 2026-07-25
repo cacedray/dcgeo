@@ -1,12 +1,18 @@
 //! dcgeo-parse — compiled heavy lifting for dcgeo's dump processing.
 //!
-//! Two modes, one binary:
+//! Three modes, one binary:
 //!
 //!   dcgeo-parse <atlas.bz2> [--limit N]
 //!       RIPE Atlas dump -> `# traceroutes N` + unique raw
 //!       `result[].result[].from` values, sorted, one per line.
 //!       UNFILTERED on purpose: Python applies is_public(), so filter
 //!       semantics can't drift from the legacy parser.
+//!
+//!   dcgeo-parse dsts <atlas.bz2> [--limit N]
+//!       Same dump -> `# traceroutes N` + one `dst_addr<TAB>count<TAB>
+//!       responded` row per unique destination, sorted. Lets hop-level
+//!       work separate INTERMEDIATE hops from DESTINATIONS, which the
+//!       atlas mode's from-values alone cannot express. Also UNFILTERED.
 //!
 //!   dcgeo-parse ipinfo <dump.json.gz> [--limit N]
 //!       IPinfo location dump + hop IPs on STDIN (one per line) ->
@@ -204,6 +210,81 @@ fn atlas_main(path: &str, limit: u64) {
     eprintln!(
         "[dcgeo-parse] {recs} traceroutes -> {} unique from-values in {:.1}s",
         ips.len(),
+        t0.elapsed().as_secs_f32()
+    );
+}
+
+// ----------------------------------------------------------------------
+// dsts mode — the per-traceroute destination, for hop-vs-destination splits
+// ----------------------------------------------------------------------
+/// Deliberately ignores `result`: serde skips the big hop array without
+/// allocating it, so this is much cheaper than the atlas mode per line.
+#[derive(serde::Deserialize)]
+struct DstRec {
+    dst_addr: Option<String>,
+    #[serde(default)]
+    destination_ip_responded: Option<bool>,
+}
+
+fn dsts_chunk(buf: &[u8]) -> (HashMap<String, (u64, bool)>, u64) {
+    let mut map: HashMap<String, (u64, bool)> = HashMap::new();
+    let mut recs = 0u64;
+    for line in buf.split(|&b| b == b'\n') {
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(rec) = serde_json::from_slice::<DstRec>(line) else {
+            continue; // parity: Python skips lines json.loads rejects
+        };
+        recs += 1;
+        let Some(dst) = rec.dst_addr else { continue };
+        if dst.is_empty() {
+            continue;
+        }
+        let e = map.entry(dst).or_insert((0, false));
+        e.0 += 1;
+        e.1 |= rec.destination_ip_responded.unwrap_or(false);
+    }
+    (map, recs)
+}
+
+fn dsts_main(path: &str, limit: u64) {
+    let t0 = std::time::Instant::now();
+    let chunks = Chunks {
+        src: open_bz2(path),
+        carry: Vec::new(),
+        limit,
+        lines_seen: 0,
+        done: false,
+    };
+    let (map, recs) = chunks
+        .par_bridge()
+        .map(|(buf, _)| dsts_chunk(&buf))
+        .reduce(
+            || (HashMap::new(), 0),
+            |(a, ca), (b, cb)| {
+                let (mut big, small) = if a.len() >= b.len() { (a, b) } else { (b, a) };
+                for (k, (c, r)) in small {
+                    let e = big.entry(k).or_insert((0, false));
+                    e.0 += c;
+                    e.1 |= r;
+                }
+                (big, ca + cb)
+            },
+        );
+
+    let mut rows: Vec<(&String, &(u64, bool))> = map.iter().collect();
+    rows.sort_unstable_by(|a, b| a.0.cmp(b.0));
+    let stdout = std::io::stdout();
+    let mut w = BufWriter::with_capacity(1 << 20, stdout.lock());
+    writeln!(w, "# traceroutes {recs}").expect("stdout");
+    for (dst, (count, resp)) in &rows {
+        writeln!(w, "{dst}\t{count}\t{}", u8::from(*resp)).expect("stdout");
+    }
+    w.flush().expect("stdout");
+    eprintln!(
+        "[dcgeo-parse] {recs} traceroutes -> {} unique destinations in {:.1}s",
+        rows.len(),
         t0.elapsed().as_secs_f32()
     );
 }
@@ -483,9 +564,16 @@ fn main() {
     let mut path: Option<String> = None;
     let mut limit = 0u64;
     let mut args = std::env::args().skip(1).peekable();
-    if args.peek().map(String::as_str) == Some("ipinfo") {
-        mode = "ipinfo";
-        args.next();
+    match args.peek().map(String::as_str) {
+        Some("ipinfo") => {
+            mode = "ipinfo";
+            args.next();
+        }
+        Some("dsts") => {
+            mode = "dsts";
+            args.next();
+        }
+        _ => {}
     }
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -498,6 +586,7 @@ fn main() {
             "-h" | "--help" => {
                 eprintln!(
                     "usage: dcgeo-parse <atlas.bz2> [--limit N]\n       \
+                     dcgeo-parse dsts <atlas.bz2> [--limit N]\n       \
                      dcgeo-parse ipinfo <dump.json.gz> [--limit N]  (hop IPs on stdin)"
                 );
                 return;
@@ -506,16 +595,16 @@ fn main() {
         }
     }
     let Some(path) = path else {
-        eprintln!("usage: dcgeo-parse [ipinfo] <dump> [--limit N]");
+        eprintln!("usage: dcgeo-parse [dsts|ipinfo] <dump> [--limit N]");
         std::process::exit(2);
     };
     if !std::path::Path::new(&path).is_file() {
         eprintln!("[dcgeo-parse] no such file: {path}");
         std::process::exit(2);
     }
-    if mode == "ipinfo" {
-        ipinfo_main(&path, limit);
-    } else {
-        atlas_main(&path, limit);
+    match mode {
+        "ipinfo" => ipinfo_main(&path, limit),
+        "dsts" => dsts_main(&path, limit),
+        _ => atlas_main(&path, limit),
     }
 }

@@ -1,11 +1,18 @@
 # dcgeo-parse — the fast dump parsers
 
-Two jobs, one binary, called automatically by `python -m dcgeo run` /
-`indrun` when the Docker image exists (pure-Python fallbacks always remain
-the semantic reference):
+Three jobs, one binary. `atlas` and `ipinfo` are called automatically by
+`python -m dcgeo run` / `indrun` when the Docker image exists (pure-Python
+fallbacks always remain the semantic reference):
 
 - **atlas mode** (default): RIPE Atlas dump (`.bz2`, ~30 GB decompressed)
   → unique hop `from` values. Parallel bzip2 (`lbzip2`) + parallel JSON.
+- **dsts mode**: same dump → one `dst_addr<TAB>count<TAB>responded` row per
+  unique destination. The from-values alone cannot say which IPs were
+  *targets*, so anything splitting intermediate hops from destinations needs
+  this (`experiment/coverage_matrix.py`). Skips the `result` array during
+  deserialization, so it is faster than atlas mode: 64 s vs 77 s on the
+  12.1M-traceroute 2026-07-23 dump (a Python equivalent took 392 s, and
+  returned the identical 183,520 destinations).
 - **ipinfo mode**: IPinfo location dump (`.json.gz`, ~100M prefix lines) +
   hop IPs on stdin → longest-prefix location per IP as JSON rows. Gzip is
   a single stream (serial inflate) — the win is parallel line matching.
@@ -27,8 +34,12 @@ docker build -t dcgeo-parse dcgeo-parse/
 
 ```powershell
 docker run --rm -v C:\data:/data:ro dcgeo-parse /data/traceroute-2026-07-23T2300.bz2
+docker run --rm -v C:\data:/data:ro dcgeo-parse dsts /data/traceroute-2026-07-23T2300.bz2
 Get-Content ips.txt | docker run --rm -i -v ...:/data:ro dcgeo-parse ipinfo /data/ipinfo_location.json.gz
 ```
+
+From Git Bash, prefix with `MSYS_NO_PATHCONV=1` or the `/data/...` argument
+is rewritten to a Windows path before the container sees it.
 
 `--limit N` counts raw lines exactly like the Python parsers' limits.
 Override how dcgeo invokes it with `DCGEO_PARSE_CMD` (atlas) /

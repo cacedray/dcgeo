@@ -16,3 +16,11 @@ experiment/out/*.log
 experiment/out/census_*_ip_city.csv
 experiment/out/census_*.parse.pkl.gz
 experiment/out/truth_arb_traces.jsonl.gz
+# regenerable dump-parse caches + per-IP tables (coverage_matrix.py ~2min,
+# path_structure.py ~4min incl. the Rust passes); the .txt reports and the
+# small matrix CSV are the evidence and stay tracked
+experiment/out/covmat_*.hops.txt
+experiment/out/covmat_*.dsts.tsv
+experiment/out/pathstats_*.jsonl
+experiment/out/pathstats_*_anchors.tsv
+experiment/out/pathstats_*_uips.csv
