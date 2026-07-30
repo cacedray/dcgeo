@@ -96,8 +96,13 @@ def cmd_learn_rules(conn, args):
 
 
 def cmd_find(conn, args):
+    from .api import ipinfo_comparison
     from .locate import locate
-    print(json.dumps(locate(conn, args.target), ensure_ascii=False, indent=2))
+    v = locate(conn, args.target)
+    cmp_ = ipinfo_comparison(v.get("ip"), db_path=args.db)
+    if cmp_:                    # display-only — never fused (M2 rule 2)
+        v["ipinfo_says"] = cmp_
+    print(json.dumps(v, ensure_ascii=False, indent=2))
 
 
 def cmd_explain(conn, args):
@@ -194,11 +199,13 @@ def main(argv=None):
                                                        "ipinfo", "bgp")))
 
     fe = sub.add_parser("fetch", help="download the newest dumps (atlas, "
-                                      "peeringdb, bgp; ipinfo once a token "
-                                      "is configured)")
+                                      "peeringdb, bgp, probes, gazetteer "
+                                      "files; ipinfo once a token is "
+                                      "configured)")
     fe.add_argument("kind", nargs="?", default="all",
                     choices=["all", "traceroute", "atlas", "peeringdb",
-                             "ipinfo", "bgp"])
+                             "ipinfo", "bgp", "probes", "gazetteer",
+                             "geonames", "locode"])
     fe.add_argument("--dry", action="store_true",
                     help="show what would be downloaded, download nothing")
 
@@ -252,21 +259,43 @@ def main(argv=None):
                         help="everything known about one operator's naming")
     op.add_argument("domain", help="registered domain, e.g. level3.net")
 
-    rn = sub.add_parser("run", help="end-to-end: ingest a raw Atlas dump, "
-                                    "resolve, mine, score vs IPinfo, report")
+    rn = sub.add_parser("run", help="end-to-end: context-parse a raw Atlas "
+                                    "dump, resolve, mine, score blind, grade "
+                                    "vs held-out IPinfo tiers, report")
     rn.add_argument("limit", type=lambda s: int(float(s)), nargs="?", default=0,
                     help="max traceroutes (0 = whole dump)")
     rn.add_argument("--dump", type=Path, default=None,
                     help="Atlas dump (.bz2; omit to pick from discovered dumps)")
-    rn.add_argument("--ipinfo", type=Path, default=config.IPINFO_DUMP)
+    rn.add_argument("--ipinfo", type=Path, default=config.IPINFO_DUMP,
+                    help="PRIMARY truth epoch (graded against, held out)")
+    rn.add_argument("--ipinfo-t", type=Path, default=None, dest="ipinfo_t",
+                    help="OLDER truth epoch T: rules mined + probes screened "
+                         "+ calibration fitted here, graded on --ipinfo "
+                         "(without it, mining is same-epoch and flagged)")
     rn.add_argument("--ipinfo-limit", type=lambda s: int(float(s)), default=0,
                     dest="ipinfo_limit", help="stop IPinfo pass after N prefixes "
-                                              "(smoke test)")
+                                              "(smoke test; stamped PARTIAL)")
     rn.add_argument("--fresh", action="store_true", help="re-resolve, ignore cache")
     rn.add_argument("--allow-empty", action="store_true", dest="allow_empty",
                     help="don't abort if reverse-DNS yields 0 hostnames")
     rn.add_argument("--min-hosts", type=int, default=20, dest="min_hosts")
     rn.add_argument("--min-acc", type=float, default=0.7, dest="min_acc")
+    rn.add_argument("--no-context", action="store_false", dest="context",
+                    help="legacy unique-IP path: no adjacency store, no "
+                         "neighbor tier, no destinations (comparison only)")
+    rn.add_argument("--anchor-min-prob", type=float, default=0.0,
+                    dest="anchor_min_prob",
+                    help="pass-1 verdicts must reach this p to anchor the "
+                         "neighbor tier (findings default 0.0)")
+    rn.add_argument("--sweep", action="store_true",
+                    help="publish the anchor-threshold sweep {0.0,0.5,0.7} "
+                         "for the neighbor tier (M3 acceptance)")
+    rn.add_argument("--no-neighbors", action="store_true", dest="no_neighbors",
+                    help="skip the from_neighbor pass")
+    rn.add_argument("--no-disks", action="store_true", dest="no_disks",
+                    help="skip Phase R probe disks")
+    rn.add_argument("--probes", type=Path, default=None,
+                    help="RIPE probe archive (default: newest discovered)")
 
     ir = sub.add_parser("indrun",
                         help="independent run: fresh DB + newest dumps (atlas, "
@@ -279,6 +308,11 @@ def main(argv=None):
                     help="PeeringDB dump (default: newest discovered)")
     ir.add_argument("--ipinfo", type=Path, default=None,
                     help="IPinfo dump (default: newest discovered)")
+    ir.add_argument("--ipinfo-t", type=Path, default=None, dest="ipinfo_t",
+                    help="older truth epoch for mining/holdout (default: "
+                         "second-newest discovered ipinfo dump)")
+    ir.add_argument("--probes", type=Path, default=None,
+                    help="RIPE probe archive (default: newest discovered)")
     ir.add_argument("--bgp", type=Path, default=None,
                     help="prefix->origin table (default: experiment output "
                          "if present, else skipped)")
@@ -294,6 +328,10 @@ def main(argv=None):
     ir.add_argument("--allow-empty", action="store_true", dest="allow_empty")
     ir.add_argument("--min-hosts", type=int, default=20, dest="min_hosts")
     ir.add_argument("--min-acc", type=float, default=0.7, dest="min_acc")
+    ir.add_argument("--sweep", action="store_true",
+                    help="publish the anchor-threshold sweep (M3)")
+    ir.add_argument("--anchor-min-prob", type=float, default=0.0,
+                    dest="anchor_min_prob")
 
     st = sub.add_parser("stats", help="corpus statistics, in depth")
     st.add_argument("--json", action="store_true", help="machine-readable output")

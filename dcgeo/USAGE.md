@@ -19,17 +19,23 @@ python -m dcgeo dumps     # every dump file found (Downloads, data/dumps, DCGEO_
 
 ```powershell
 python -m dcgeo fetch --dry           # what would be downloaded, no download
-python -m dcgeo fetch                 # newest atlas + peeringdb + bgp
-python -m dcgeo fetch bgp             # one kind (atlas|peeringdb|ipinfo|bgp)
+python -m dcgeo fetch                 # newest atlas + peeringdb + bgp + probes + gazetteer files
+python -m dcgeo fetch bgp             # one kind (atlas|peeringdb|ipinfo|bgp|probes|gazetteer)
 ```
 
 All outgoing data-collection calls live in **one file**, `ingest/fetch.py`.
 Downloads land in `dcgeo/data/dumps/` (already in the picker's path); files
 already present anywhere in the dump dirs are never re-downloaded. `bgp`
 downloads the RIS `latest-bview.gz` and extracts the prefix→origin table
-(sanity-checked against known prefixes). **ipinfo is manual for now**: no
-token yet — keep dropping `ipinfo_location.*.json.gz` into Downloads; set
-`IPINFO_TOKEN` (or a full `DCGEO_IPINFO_URL`) later to automate it.
+UNTRUNCATED (all peers vote; sanity-checked against known prefixes) —
+`DCGEO_RIS_RRC=rrc01` fetches a second collector under its own name, and
+`learn bgp "a.csv.gz;b.csv.gz"` merges the two (cross-collector origin
+mismatch ⇒ contested, the unanimity gate skips it). `probes` fetches the
+RIPE probe-coordinates archive (Phase R disks stay off without it).
+`gazetteer` fetches GeoNames cities15000 + UN/LOCODE into the paths
+config points at. **ipinfo is manual for now**: keep dropping
+`ipinfo_location.*.json.gz` into Downloads; set `IPINFO_TOKEN` (or a full
+`DCGEO_IPINFO_URL`) later to automate it.
 
 ## Growing the corpus — `learn`
 
@@ -94,29 +100,41 @@ python -m dcgeo traceroute example.com [--max-hops 30] [--wait 1500] [--json]
 ```
 
 Live system traceroute → resolve hops (corpus first, live PTR for the rest)
-→ locate every hop with RTT consistency (impossible cities vetoed `✂rtt`,
-fitting ones corroborated `+rtt`) → rank the destination city's PeeringDB
-facilities → scored building list or a single `[CERTAIN]` statement.
+→ locate every hop (single-adjacent-anchor inheritance `+nbr`, measured
+pair corroboration `+rtt`, probe-disk vetoes `⌀disk`; the old distance-veto
+is gone — it fired on the TRUE city 25% of the time) → rank the destination
+city's PeeringDB facilities → scored building list or `[CERTAIN]`.
 
 ## Evaluating — `bench`, `run`
 
 ```powershell
-python -m dcgeo bench --sample 30000            # DNS signal alone vs IPinfo truth
+python -m dcgeo bench --sample 30000            # DNS signal alone vs held-out truth
 python -m dcgeo bench --sample 30000 --legacy   # A/B vs first-generation tokenizer
 ```
 
-Deterministic (same numbers every run); IPinfo is held out as the answer
-key, never fed to the scorer.
+Deterministic (same numbers every run); truth lives in the separate truth
+DB and is never fed to the scorer.
 
 ```powershell
-python -m dcgeo run                        # whole system end-to-end; dump from menu
+python -m dcgeo run                        # harness v2 end-to-end; dump from menu
 python -m dcgeo run 100000 --dump D:\dump.bz2
+python -m dcgeo run --ipinfo-t D:\ipinfo_location.2026-05-20.json.gz --sweep
 ```
 
-Ingest → resolve → mine rules → score ixp+dns+rules vs held-out IPinfo →
-long report in `dcgeo/out/reports/run_<dump>_<timestamp>.txt` (+ `.json`,
-+ `latest.txt`). Flags: `--fresh` (ignore resolution cache), `--ipinfo-limit N`
-(smoke-test the IPinfo pass), `--allow-empty`, `--min-hosts`, `--min-acc`.
+Context-parse (per-hop file + adjacency store) → resolve (rcode + retry)
+→ load truth EPOCHS into the separate truth DB → mine rules on the older
+epoch (real holdout accuracies) + measured poison kill → Phase R probe
+screen + disks → **score blind** (pass-1 anchors, `from_neighbor` off the
+edge table, destinations) → grade per truth tier, funnel first → report in
+`dcgeo/out/reports/run_<dump>_<timestamp>.txt` (+ numeric `.json`, +
+verdicts file in `out/verdicts/`, + full manifest in `run_log`).
+
+Flags: `--ipinfo-t` (the OLDER truth epoch — without it mining is
+same-epoch and flagged), `--sweep` (anchor-threshold sweep for the
+neighbor tier), `--anchor-min-prob`, `--no-neighbors`, `--no-disks`,
+`--probes`, `--no-context` (legacy comparison path), `--fresh`,
+`--ipinfo-limit N` (stamped PARTIAL), `--allow-empty`, `--min-hosts`,
+`--min-acc`.
 
 ```powershell
 python -m dcgeo indrun                     # independent run: zero prior state
@@ -161,10 +179,14 @@ curl localhost:8080/explain/ae-1.ear2.amsterdam1.level3.net
 | `DCGEO_DUMP_DIRS` | extra dirs for the dump picker (`;`-separated) |
 | `DCGEO_RTT_PAIRS` / `DCGEO_RTT_CALIB` | inputs for `learn rtt` |
 | `DCGEO_BGP_ORIGINS` / `DCGEO_BGP_EXCLUDE` | input for `learn bgp` / ASNs barred from fac_bgp |
-| `DCGEO_RIS_RRC` | RIS collector for `fetch bgp` (default `rrc00`) |
-| `DCGEO_PARSE_CMD` / `DCGEO_IPINFO_CMD` | override how the fast parsers are invoked (see `dcgeo-parse/`) |
+| `DCGEO_RIS_RRC` | RIS collector for `fetch bgp` (default `rrc00`; others get their own table name) |
+| `DCGEO_PARSE_CMD` / `DCGEO_IPINFO_CMD` / `DCGEO_CONTEXT_CMD` / `DCGEO_EDGES_CMD` | override how the compiled helpers are invoked (see `dcgeo-parse/`) |
 | `IPINFO_TOKEN` / `DCGEO_IPINFO_URL` | enable `fetch ipinfo` (token, or a full download URL) |
-| `DCGEO_GEONAMES` / `DCGEO_LOCODE` / `DCGEO_ALL_AIRPORTS` | optional gazetteer extras |
+| `DCGEO_GEONAMES` / `DCGEO_LOCODE` / `DCGEO_ALL_AIRPORTS` | gazetteer vocabularies (fetched by `fetch gazetteer`) |
+| `DCGEO_TRUTH` / `DCGEO_CONTEXT` | truth-DB path / context-file dir |
+| `DCGEO_PROBES` | RIPE probe-coordinates archive (Phase R) |
+| `DCGEO_FUSION` | `v2` (default) or `v1` — the frozen pre-rewrite scorer, for reproduction only |
+| `DCGEO_NEIGHBOR_DELTA` / `DCGEO_PENULT_DELTA` / `DCGEO_DISK_SLACK_KM` / `DCGEO_METRO_KM` … | the measured v1.0 gates (see config.py §v1.0 constants) |
 | `DCGEO_LLM_MODEL` / `ANTHROPIC_API_KEY` | Claude proposer (default `claude-opus-4-8`) |
 | `DCGEO_OLLAMA_URL` / `DCGEO_OLLAMA_MODEL` | local LLM (defaults `localhost:11434` / `qwen3:8b`) |
 | `ZDNS_CMD` / `ZDNS_NAMESERVERS` / `ZDNS_THREADS` / `ZDNS_RETRIES` | reverse-DNS resolver |

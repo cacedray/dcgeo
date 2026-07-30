@@ -26,9 +26,33 @@ from .. import config
 _SCHEMA = (Path(__file__).resolve().parent / "schema.sql").read_text(encoding="utf-8")
 
 
-def connect(path: Path | None = None) -> sqlite3.Connection:
+class Connection(sqlite3.Connection):
+    """sqlite3.Connection + a per-connection cache dict.
+
+    Every in-memory cache in the package (gazetteer table, prefix-length
+    lists, facility popularity, coordinate medians, rule table, ...) lives
+    in `conn.caches[name]` instead of a module global. That is the fix for
+    a measured hazard: indrun opens two DBs in one process, and module
+    globals silently served the FIRST database's data against the second.
+    Dropping the connection drops its caches — nothing to invalidate.
+    """
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.caches: dict = {}
+
+
+def cache(conn, name: str) -> dict:
+    """The named per-connection cache dict (created on first use)."""
+    try:
+        return conn.caches.setdefault(name, {})
+    except AttributeError:      # a plain sqlite3.Connection from outside
+        return {}
+
+
+def connect(path: Path | None = None) -> Connection:
     """Open (and if needed create) the state DB, apply the schema, tune it."""
-    conn = sqlite3.connect(path or config.DB_PATH)
+    conn = sqlite3.connect(path or config.DB_PATH, factory=Connection)
     conn.row_factory = sqlite3.Row          # rows behave like dicts: row["ip"]
     # WAL: readers never block the writer (the API can answer during a learn).
     conn.execute("PRAGMA journal_mode=WAL")
@@ -49,6 +73,12 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
 _NEW_COLUMNS = {
     "facility": (("org_id", "INTEGER"), ("org_name", "TEXT")),
     "network": (("website", "TEXT"), ("org_id", "INTEGER")),
+    # M6: zdns status is recorded, not collapsed into "no PTR"
+    "observation": (("rcode", "TEXT"), ("resolved_at", "TEXT")),
+    # M4: rules carry their mining epoch + true holdout accuracy
+    "operator_rule": (("mined_epoch", "TEXT"), ("holdout_accuracy", "REAL"),
+                      ("holdout_samples", "INTEGER")),
+    "run_log": (("manifest", "TEXT"),),
 }
 
 
@@ -90,9 +120,6 @@ def lpm(conn, table: str, ip: str):
         f"ORDER BY prefixlen DESC LIMIT 1", (ver, key, key)).fetchone()
 
 
-_PLENS_CACHE: dict = {}
-
-
 def lpm_exact(conn, table: str, ip: str):
     """Longest-prefix match for tables whose `start` IS the masked network
     address (true for prefix_origin: one row per announced prefix).
@@ -106,13 +133,14 @@ def lpm_exact(conn, table: str, ip: str):
         return None
     bits = len(key) * 8
     n = int.from_bytes(key, "big")
+    plens_cache = cache(conn, "plens")
     cache_key = (table, ver)
-    plens = _PLENS_CACHE.get(cache_key)
+    plens = plens_cache.get(cache_key)
     if plens is None:
         plens = [r["prefixlen"] for r in conn.execute(
             f"SELECT DISTINCT prefixlen FROM {table} WHERE version=? "
             f"ORDER BY prefixlen DESC", (ver,))]
-        _PLENS_CACHE[cache_key] = plens
+        plens_cache[cache_key] = plens
     for plen in plens:
         shift = bits - plen
         start = ((n >> shift) << shift).to_bytes(bits // 8, "big")
@@ -166,6 +194,7 @@ def counts(conn) -> dict:
     for t in ("observation", "ixp_prefix", "facility", "netfac", "network",
               "ixfac", "city_rtt", "gazetteer", "ip_location",
               "prefix_location", "prefix_origin", "operator_rule",
-              "naming_template", "run_log"):
+              "naming_template", "run_log", "edge", "node", "rule_anchor",
+              "token_block"):
         out[t] = conn.execute(f"SELECT COUNT(*) c FROM {t}").fetchone()["c"]
     return out

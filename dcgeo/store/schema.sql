@@ -187,5 +187,79 @@ CREATE TABLE IF NOT EXISTS run_log (
     dump        TEXT,
     args        TEXT,               -- the run's parameters, as JSON
     report_path TEXT,
-    summary     TEXT                -- headline numbers, as JSON
+    summary     TEXT,               -- headline numbers, as JSON (numbers,
+                                    -- not "65.1%" strings)
+    manifest    TEXT                -- inputs that produced the numbers:
+                                    -- dump ids, truth epochs, resolver
+                                    -- stats, cache ages (JSON)
+);
+
+-- DERIVED (REWRITE_PLAN §2b): the adjacency store. Both tables are
+-- rebuilt from context files by store/graph.py — never the source of
+-- truth, always droppable. Edges are DIRECTED in probe->destination
+-- orientation between consecutive RESPONDING hops; deltas are SIGNED
+-- (rtt_b - rtt_a) and gates must use the per-pair DISTRIBUTION
+-- (p10/median with a minimum n), never one small delta — far pairs
+-- flukily produce small deltas (18.5% intra-city sign noise).
+CREATE TABLE IF NOT EXISTS edge (
+    ip_a            TEXT NOT NULL,
+    ip_b            TEXT NOT NULL,
+    n_traces        INTEGER NOT NULL,
+    n_probes        INTEGER NOT NULL,
+    n_days          INTEGER NOT NULL DEFAULT 1,
+    delta_n         INTEGER NOT NULL DEFAULT 0,
+    delta_p10       REAL,
+    delta_median    REAL,
+    delta_p90       REAL,
+    min_hop_gap     INTEGER,
+    mpls_share      REAL,
+    spans_gap_run   REAL,           -- share of occurrences bracketing a '*' run
+    same_origin_asn INTEGER,        -- NULL unknown / 0 / 1 (bview join)
+    first_seen      TEXT,
+    last_seen       TEXT,
+    PRIMARY KEY (ip_a, ip_b)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_edge_b ON edge(ip_b);
+
+CREATE TABLE IF NOT EXISTS node (
+    ip              TEXT PRIMARY KEY,
+    appearances     INTEGER NOT NULL,
+    n_probes        INTEGER NOT NULL,
+    n_days          INTEGER NOT NULL DEFAULT 1,
+    ptr_current     TEXT,
+    ptr_changed_at  TEXT,
+    verdict_city    TEXT,           -- filled by the batch scorer (pass 1+2)
+    verdict_cc      TEXT,
+    verdict_p       REAL,
+    verdict_sources TEXT,
+    distinct_anchor_cities INTEGER, -- >=2 == the ambiguity/backbone flag
+    stability_days  INTEGER DEFAULT 0,
+    disk_radius_km  REAL,           -- Phase R: tightest sound probe disk
+    disk_lat        REAL,
+    disk_lon        REAL,
+    anycast_suspect INTEGER DEFAULT 0,  -- mutually-inconsistent disks
+    is_skeleton     INTEGER DEFAULT 0,  -- high recurrence x degree
+    first_seen      TEXT,
+    last_seen       TEXT
+) WITHOUT ROWID;
+
+-- LEARNED (M4 leakage rule): which anchor IPs each operator rule was
+-- mined/validated on — grading excludes them from rule-bearing combos,
+-- and a rule may never grade the epoch it was mined on.
+CREATE TABLE IF NOT EXISTS rule_anchor (
+    domain TEXT NOT NULL,
+    ip     TEXT NOT NULL,
+    epoch  TEXT,
+    PRIMARY KEY (domain, ip)
+) WITHOUT ROWID;
+
+-- LEARNED (M4 measured poison kill): gazetteer tokens whose verdicts
+-- systematically contradict co-hostname anchors ("fab" -> Farnborough
+-- class). Written by learn/poison.py, consulted by hostname/places.py.
+CREATE TABLE IF NOT EXISTS token_block (
+    token      TEXT PRIMARY KEY,
+    wrong_rate REAL,
+    n          INTEGER,
+    epoch      TEXT,
+    created    TEXT
 );

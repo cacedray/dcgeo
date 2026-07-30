@@ -209,39 +209,78 @@ def extract_bview(bview: Path, out: Path, max_entries: int = 16) -> dict:
     return meta
 
 
-def build(conn, path: Path | None = None) -> dict:
-    path = Path(path or config.BGP_ORIGINS)
-    if not path.exists():
-        raise SystemExit(f"prefix->origin table not found: {path} "
-                         f"(run experiment/bgp_origin.py on a "
-                         f"latest-bview.gz first, or set DCGEO_BGP_ORIGINS)")
-
-    conn.execute("DELETE FROM prefix_origin")
-    n, skipped = 0, 0
-    batch = []
+def _read_table(path: Path):
+    """{prefix: (origin, agreement)} from one extracted table."""
+    out = {}
+    skipped = 0
     opener = gzip.open if path.suffix == ".gz" else open
     with opener(path, "rt", newline="", encoding="utf-8") as fh:
         for r in csv.DictReader(fh):
             try:
-                start, end, version, plen = dbm.net_bounds(r["prefix"])
                 origin = int(r["origin"])
                 agree = int(r["votes"]) / max(1, int(r["total"]))
             except (ValueError, KeyError):
                 skipped += 1
                 continue
-            batch.append((start, end, version, plen, origin, round(agree, 3)))
-            if len(batch) >= CHUNK:
-                conn.executemany(
-                    "INSERT INTO prefix_origin(start,end,version,prefixlen,"
-                    "origin,agreement) VALUES (?,?,?,?,?,?)", batch)
-                n += len(batch)
-                batch = []
+            out[r["prefix"]] = (origin, agree)
+    return out, skipped
+
+
+def build(conn, path=None) -> dict:
+    """Import prefix->origin table(s). `path` may be one file, a
+    ';'-joined pair, or a list — with TWO collectors (M5) a prefix is only
+    unanimous when both agree on the SAME origin at agreement 1.0; a
+    cross-collector mismatch is stored at agreement 0.5 (contested), so
+    the fac_bgp signal's unanimity gate skips it."""
+    if path is None:
+        paths = [config.BGP_ORIGINS]
+    elif isinstance(path, (list, tuple)):
+        paths = [Path(p) for p in path]
+    else:
+        paths = [Path(p) for p in str(path).split(";") if p]
+    for p in paths:
+        if not p.exists():
+            raise SystemExit(f"prefix->origin table not found: {p} "
+                             f"(fetch bgp / experiment/bgp_origin.py, or "
+                             f"set DCGEO_BGP_ORIGINS)")
+
+    merged, skipped = _read_table(paths[0])
+    for p in paths[1:]:
+        other, sk = _read_table(p)
+        skipped += sk
+        for pfx, (o2, a2) in other.items():
+            cur = merged.get(pfx)
+            if cur is None:
+                merged[pfx] = (o2, a2)
+            elif cur[0] == o2:
+                merged[pfx] = (o2, min(cur[1], a2))
+            else:                       # collectors disagree on the origin
+                merged[pfx] = (cur[0], 0.5)
+
+    conn.execute("DELETE FROM prefix_origin")
+    n, bad = 0, 0
+    batch = []
+    for pfx, (origin, agree) in merged.items():
+        try:
+            start, end, version, plen = dbm.net_bounds(pfx)
+        except ValueError:
+            bad += 1
+            continue
+        batch.append((start, end, version, plen, origin, round(agree, 3)))
+        if len(batch) >= CHUNK:
+            conn.executemany(
+                "INSERT INTO prefix_origin(start,end,version,prefixlen,"
+                "origin,agreement) VALUES (?,?,?,?,?,?)", batch)
+            n += len(batch)
+            batch = []
     if batch:
         conn.executemany(
             "INSERT INTO prefix_origin(start,end,version,prefixlen,"
             "origin,agreement) VALUES (?,?,?,?,?,?)", batch)
         n += len(batch)
-    dbm.set_meta(conn, "bgp_origins_source", str(path))
+    dbm.set_meta(conn, "bgp_origins_source",
+                 ";".join(str(p) for p in paths))
     conn.commit()
-    dbm._PLENS_CACHE.clear()          # lpm_exact caches stored prefix lengths
-    return {"prefix_origin": n, "skipped": skipped}
+    dbm.cache(conn, "plens").clear()  # lpm_exact caches stored prefix lengths
+    return {"prefix_origin": n, "skipped": skipped + bad,
+            "collectors": len(paths)}

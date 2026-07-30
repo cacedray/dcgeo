@@ -145,15 +145,21 @@ def fetch_peeringdb(dry=False) -> Path | None:
                      "publicdata.caida.org/datasets/peeringdb/")
 
 
-def fetch_bgp(dry=False, max_entries=16) -> Path | None:
+def fetch_bgp(dry=False, max_entries=0) -> Path | None:
     """latest-bview.gz from RIS, extracted to a dated prefix->origin table
-    that `learn bgp` / indrun discover as the newest 'bgp' dump."""
+    that `learn bgp` / indrun discover as the newest 'bgp' dump.
+
+    M5: the vote is UNTRUNCATED by default (max_entries=0) — "unanimous"
+    must mean all ~110+ peers, not the first 16. Tables from collectors
+    other than rrc00 carry the collector in their name so two collectors
+    never overwrite each other (`learn bgp` can merge them)."""
     hdr = _head(RIS_BVIEW)
     if hdr is None:
         raise SystemExit(f"[bgp] cannot reach {RIS_BVIEW}")
     stamp = datetime.strptime(
         hdr["Last-Modified"], "%a, %d %b %Y %H:%M:%S %Z").date().isoformat()
-    table = DEST / f"bgp_prefix_origin.{stamp}.csv.gz"
+    tag = "" if RIS_RRC == "rrc00" else f".{RIS_RRC}"
+    table = DEST / f"bgp_prefix_origin{tag}.{stamp}.csv.gz"
     have = _local(table.name)
     if have:
         _log(f"[bgp] already local: {have}")
@@ -181,12 +187,83 @@ def fetch_ipinfo(dry=False) -> Path | None:
     return _download(IPINFO_URL, DEST / name, dry)
 
 
+# RIPE Atlas probe metadata archive (Phase R: probe-disk physics). One
+# static file per day with every probe's coordinates; we take the newest
+# day that exists. Same ecosystem as the dumps — measured, not computed.
+PROBES_ARCHIVE = "https://ftp.ripe.net/ripe/atlas/probes/archive/{y}/{m:02d}/{y}{m:02d}{d:02d}.json.bz2"
+
+
+def fetch_probes(dry=False) -> Path | None:
+    d = date.today()
+    for back in range(7):
+        day = d - timedelta(days=back)
+        url = PROBES_ARCHIVE.format(y=day.year, m=day.month, d=day.day)
+        if _head(url) is None:
+            continue
+        name = f"probes.{day.isoformat()}.json.bz2"
+        _log(f"[probes] {url}")
+        return _download(url, DEST / name, dry)
+    raise SystemExit("[probes] no probe archive found in the last 7 days at "
+                     "ftp.ripe.net/ripe/atlas/probes/archive/")
+
+
+# The two optional gazetteer vocabularies (M4). GeoNames is a stable zip;
+# UN/LOCODE's official UNECE link moves between releases, so the URL is
+# env-overridable and the loader accepts any CSV laid out like the official
+# CodeList export.
+GEONAMES_URL = os.environ.get(
+    "DCGEO_GEONAMES_URL",
+    "https://download.geonames.org/export/dump/cities15000.zip")
+LOCODE_URL = os.environ.get(
+    "DCGEO_LOCODE_URL",
+    "https://datahub.io/core/un-locode/_r/-/data/code-list.csv")
+
+
+def fetch_gazetteer(dry=False) -> Path | None:
+    """GeoNames cities + UN/LOCODE into the paths config already points at
+    (they were never downloaded on this machine — dns_locode had 0 rows)."""
+    import io
+    import zipfile
+    got = None
+    if config.GEONAMES.exists():
+        _log(f"[geonames] already local: {config.GEONAMES}")
+    elif dry:
+        _log(f"[geonames] WOULD download {GEONAMES_URL} -> {config.GEONAMES}")
+    else:
+        _log(f"[geonames] {GEONAMES_URL}")
+        with urllib.request.urlopen(
+                urllib.request.Request(GEONAMES_URL, headers=UA),
+                timeout=120) as r:
+            blob = r.read()
+        with zipfile.ZipFile(io.BytesIO(blob)) as z:
+            name = next(n for n in z.namelist() if n.endswith(".txt"))
+            config.GEONAMES.parent.mkdir(parents=True, exist_ok=True)
+            config.GEONAMES.write_bytes(z.read(name))
+        _log(f"    unpacked -> {config.GEONAMES} "
+             f"({config.GEONAMES.stat().st_size >> 20} MB)")
+        got = config.GEONAMES
+    if config.LOCODE.exists():
+        _log(f"[locode] already local: {config.LOCODE}")
+    elif dry:
+        _log(f"[locode] WOULD download {LOCODE_URL} -> {config.LOCODE}")
+    else:
+        _log(f"[locode] {LOCODE_URL}")
+        try:
+            got = _download(LOCODE_URL, config.LOCODE, dry)
+        except (urllib.error.URLError, OSError) as e:
+            _log(f"[locode] failed ({e}) — set DCGEO_LOCODE_URL to a "
+                 f"reachable UN/LOCODE CSV export and re-run")
+    return got
+
+
 # ----------------------------------------------------------------------
 # dispatcher
 # ----------------------------------------------------------------------
 SOURCES = {"traceroute": fetch_traceroute, "peeringdb": fetch_peeringdb,
-           "bgp": fetch_bgp, "ipinfo": fetch_ipinfo}
-ALIASES = {"atlas": "traceroute"}
+           "bgp": fetch_bgp, "ipinfo": fetch_ipinfo, "probes": fetch_probes,
+           "gazetteer": fetch_gazetteer}
+ALIASES = {"atlas": "traceroute", "geonames": "gazetteer",
+           "locode": "gazetteer"}
 
 
 def fetch(kind: str = "all", dry: bool = False) -> dict:

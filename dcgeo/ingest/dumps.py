@@ -16,6 +16,7 @@ prints everything discover() sees.
 """
 from __future__ import annotations
 
+import re
 import sys
 import time
 from dataclasses import dataclass
@@ -28,7 +29,19 @@ KINDS = {
     "peeringdb": ("peeringdb*.json.bz2", "peeringdb*.json"),
     "ipinfo": ("ipinfo*.json.gz", "ipinfo*.mmdb"),
     "bgp": ("bgp_prefix_origin*.csv.gz",),
+    "probes": ("probes*.json.bz2", "probes*.json"),
 }
+
+# Dates embedded in dump names: 2026-07-23, 2026_07_23 or 20260723. "Newest"
+# means newest DATA, so the name decides and mtime only breaks ties — a
+# re-downloaded January dump must never beat July (measured hazard: indrun
+# used to pick by mtime alone).
+_NAME_DATE = re.compile(r"(\d{4})[-_]?(\d{2})[-_]?(\d{2})")
+
+
+def name_date(p: Path) -> str:
+    m = _NAME_DATE.search(p.name)
+    return "-".join(m.groups()) if m else ""
 
 
 @dataclass
@@ -38,9 +51,14 @@ class Dump:
     size: int
     mtime: float
 
+    @property
+    def date(self) -> str:
+        return name_date(self.path)
+
 
 def discover(kind: str | None = None) -> list[Dump]:
-    """All matching dump files in the configured dirs, newest first."""
+    """All matching dump files in the configured dirs — newest first by the
+    date IN THE NAME (mtime as tiebreak and for undated names)."""
     kinds = {kind: KINDS[kind]} if kind else KINDS
     seen: set[Path] = set()
     out: list[Dump] = []
@@ -55,7 +73,7 @@ def discover(kind: str | None = None) -> list[Dump]:
                     seen.add(p)
                     st = p.stat()
                     out.append(Dump(k, p, st.st_size, st.st_mtime))
-    out.sort(key=lambda x: -x.mtime)
+    out.sort(key=lambda x: (x.date, x.mtime), reverse=True)
     return out
 
 

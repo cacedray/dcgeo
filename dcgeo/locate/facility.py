@@ -126,18 +126,14 @@ def _fac_codes(name: str) -> set[str]:
     return out
 
 
-_POP_CACHE: dict | None = None
-_ASN_FACS: dict = {}                 # origin ASN -> frozenset(netfac fac_ids)
-_ORG_CACHE: dict = {}                # frozenset(chain ASNs) -> (orgs, sib facs)
-
-
 def _popularity(conn) -> dict:
-    """fac_id -> number of networks present (netfac tenants)."""
-    global _POP_CACHE
-    if _POP_CACHE is None:
-        _POP_CACHE = {r["fac_id"]: r["c"] for r in conn.execute(
+    """fac_id -> number of networks present (netfac tenants). Cached per
+    connection (M6): two DBs in one process no longer share a copy."""
+    c = dbm.cache(conn, "facility")
+    if "pop" not in c:
+        c["pop"] = {r["fac_id"]: r["c"] for r in conn.execute(
             "SELECT fac_id, COUNT(*) c FROM netfac GROUP BY fac_id")}
-    return _POP_CACHE
+    return c["pop"]
 
 
 def _noisy_or(weights) -> float:
@@ -224,9 +220,10 @@ def rank(conn, city: str, country: str = "", hostname: str | None = None,
         if (po and po["agreement"] >= 0.999
                 and po["origin"] not in config.BGP_EXCLUDE_ASNS):
             origin_asn = po["origin"]
-            fac_ids = _ASN_FACS.get(origin_asn)
+            asn_facs = dbm.cache(conn, "facility").setdefault("asn_facs", {})
+            fac_ids = asn_facs.get(origin_asn)
             if fac_ids is None:
-                fac_ids = _ASN_FACS[origin_asn] = frozenset(
+                fac_ids = asn_facs[origin_asn] = frozenset(
                     r["fac_id"] for r in conn.execute(
                         "SELECT fac_id FROM netfac WHERE asn=?",
                         (origin_asn,)))
@@ -242,8 +239,9 @@ def rank(conn, city: str, country: str = "", hostname: str | None = None,
         chain_asns.add(origin_asn)
     op_orgs, org_sib_ids = frozenset(), frozenset()
     if chain_asns:
+        org_cache = dbm.cache(conn, "facility").setdefault("orgs", {})
         key = frozenset(chain_asns)
-        cached = _ORG_CACHE.get(key)
+        cached = org_cache.get(key)
         if cached is None:
             q = ",".join("?" * len(chain_asns))
             op_orgs = frozenset(r["org_id"] for r in conn.execute(
@@ -262,7 +260,7 @@ def rank(conn, city: str, country: str = "", hostname: str | None = None,
                         r["fac_id"] for r in conn.execute(
                             f"SELECT DISTINCT fac_id FROM netfac "
                             f"WHERE asn IN ({qa})", sorted(siblings)))
-            _ORG_CACHE[key] = (op_orgs, org_sib_ids)
+            org_cache[key] = (op_orgs, org_sib_ids)
         else:
             op_orgs, org_sib_ids = cached
     n_owned = sum(1 for f in facs if f["org_id"] in op_orgs) if op_orgs else 0
@@ -374,12 +372,17 @@ def rank(conn, city: str, country: str = "", hostname: str | None = None,
 
     top = scored[0]
     second = scored[1]["score"] if len(scored) > 1 else 0.0
-    hard_evidence = any(s["source"] in ("fac_brand", "fac_code", "fac_ixp")
+    # M5: fac_code LOST its certainty-gate power. The audit found the
+    # org-gated code path shipped with certainty on ZERO validated cases
+    # (39% of the census's "certain" buildings rode on it) and no accuracy
+    # column exists anywhere for facility codes. Codes still score; only
+    # brand and IXP-housing evidence can make a pin "certain", and a code
+    # no longer waives the score-margin requirement. Re-promotion needs a
+    # measured precision on >= 100 anchored cases (report/facility stats).
+    hard_evidence = any(s["source"] in ("fac_brand", "fac_ixp")
                         for s in top["signals"])
-    has_code = any(s["source"] == "fac_code" for s in top["signals"])
     certain = (top["score"] >= 0.70 and hard_evidence
-               and (len(scored) == 1 or top["score"] - second >= 0.25
-                    or has_code))
+               and (len(scored) == 1 or top["score"] - second >= 0.25))
     if certain:
         why = "; ".join(s["detail"] for s in top["signals"]
                         if s["source"] != "fac_popular")

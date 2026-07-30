@@ -1,8 +1,8 @@
 [package]
 name = "dcgeo-parse"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Fast Atlas-dump parser: .bz2 of JSON lines -> unique hop 'from' values"
+description = "Fast Atlas-dump parser: hop IPs, destinations, ipinfo LPM, per-hop context files + adjacency-store derivation"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

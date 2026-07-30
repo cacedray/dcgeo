@@ -17,24 +17,39 @@ THE MAP — where things happen:
     candidate.py  the one data shape all signals emit
     api.py        optional HTTP wrapper (FastAPI)
 
-    store/        WHAT IT REMEMBERS   SQLite schema + connection + helpers
-    ingest/       GETTING DATA IN     dump discovery/picker, Atlas parsing,
-                                      zdns reverse-DNS, PeeringDB, IPinfo,
-                                      measured city-pair RTTs
-    hostname/     READING A HOSTNAME  tokenizer, gazetteer, code decoders,
-                                      operator extraction, structural parts,
-                                      the `explain` microscope
-    learn/        LEARNED KNOWLEDGE   per-operator rules (miner + LLM
-                                      proposers), naming templates
-    locate/       EVIDENCE -> VERDICT signals.py -> scoring.py -> verdict.py
-                                      (locate / RTT-checked locate_trace),
+    store/        WHAT IT REMEMBERS   SQLite schema + connection + helpers;
+                                      graph.py: the derived adjacency store
+                                      (edge/node); truth.py: the SEPARATE
+                                      truth DB (IPinfo grades, never scores)
+    ingest/       GETTING DATA IN     dump discovery/picker, Atlas CONTEXT
+                                      files (one row per hop occurrence),
+                                      zdns reverse-DNS with status+retry,
+                                      PeeringDB, IPinfo->truth, RIPE probe
+                                      coordinates (Phase R), fetchers
+    hostname/     READING A HOSTNAME  tokenizer (digits kept, ISO-aware),
+                                      gazetteer (GeoNames+LOCODE, measured
+                                      collision policy), code decoders,
+                                      operator extraction, `explain`
+    learn/        LEARNED KNOWLEDGE   per-operator rules (epoch-tagged,
+                                      holdout-validated, anchors recorded),
+                                      measured poison-token kill, isotonic
+                                      calibration, naming templates
+    locate/       EVIDENCE -> VERDICT signals.py -> scoring.py (v2: place
+                                      geometry + per-token dedup +
+                                      granularity) -> verdict.py; the
+                                      whole-dump batch scorer with
+                                      from_neighbor (trace_batch.py);
                                       facility.py: city -> BUILDING ranker
-    report/       HUMAN OUTPUT        info, stats, bench, run + indrun,
-                                      operator cards, live `traceroute`
+    report/       HUMAN OUTPUT        grading harness v2 (run + grade:
+                                      funnel first, truth tiers, bulk-
+                                      default detector, PR curves),
+                                      destinations (M7), indrun, bench,
+                                      info, stats, operator cards, live
+                                      `traceroute`
 
 Start with:  python -m dcgeo info        (what is configured / reachable?)
 Then:        python -m dcgeo --help      (every command)
 Docs:        README.md (start) · USAGE.md (commands) · HOW_IT_WORKS.md (design)
 """
 
-__version__ = "0.6.0"
+__version__ = "1.0.0"

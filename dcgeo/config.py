@@ -23,6 +23,16 @@ DB_PATH = Path(os.environ.get("DCGEO_DB", DATA / "dcgeo.db"))
 OUT = Path(os.environ.get("DCGEO_OUT", PKG / "out"))
 REPORTS = OUT / "reports"                   # human-readable run reports
 CACHE = OUT / "cache"                       # reverse-DNS resolution caches
+CONTEXT = Path(os.environ.get("DCGEO_CONTEXT", DATA / "context"))
+                                            # per-dump context files (M1):
+                                            # one row per hop occurrence
+VERDICTS = OUT / "verdicts"                 # per-run scored-verdict files
+
+# The TRUTH database (IPinfo epochs) lives in its OWN file so no scoring
+# code can even accidentally join against it — it is opened only by the
+# grading stage and by `find`'s display-only comparison line. Runs with a
+# custom --db get a sibling `<db>.truth.db` (see store/truth.py).
+TRUTH_DB = Path(os.environ.get("DCGEO_TRUTH", DATA / "truth.db"))
 
 # ---------------------------------------------------------------------------
 # Where dcgeo READS: the input dumps (never modified)
@@ -53,15 +63,18 @@ BGP_ORIGINS = Path(os.environ.get(
     ROOT / "experiment" / "out" / "bgp_prefix_origin.csv.gz"))
 
 # ASNs whose netfac presence must NOT vote for a building (fac_bgp signal).
-# First group: measured wrong on the hostname-proven ground truth
-# (experiment/ASN_FACILITY_FINDINGS.md — their presence rows point at a
-# different building than their routers' own hostnames do). Second group:
-# hyperscalers, whose serving buildings are own-builds absent from PeeringDB
-# — their netfac rows are peering points only.
+# First group: measured wrong on a 50/50 HOLDOUT split of the eval CSV
+# (experiment/bgp_exclude_holdout.py, 2026-07-26): only 13194 + 13649
+# survive both split mirrors (precision 80->89% and 86->92% on the
+# respective holdouts). The old list's 45430/2856/1930 were in-sample
+# fits — 2856 and 1930 never produced a single pin at all — and are gone.
+# Second group: hyperscalers, whose serving buildings are own-builds
+# absent from PeeringDB — their netfac rows are peering points only
+# (a prior, not a measurement).
 BGP_EXCLUDE_ASNS = frozenset(
     int(a) for a in os.environ.get(
         "DCGEO_BGP_EXCLUDE",
-        "13649,13194,45430,2856,1930,"          # measured wrong more than right
+        "13194,13649,"                           # holdout-validated wrong
         "16509,14618,8075,15169,396982"          # AWS, AWS, Azure, Google, GCP
     ).split(",") if a.strip())
 
@@ -72,6 +85,50 @@ RTT_PAIRS = Path(os.environ.get(
     "DCGEO_RTT_PAIRS", ROOT / "experiment" / "out" / "rtt_city_pairs.csv"))
 RTT_CALIB = Path(os.environ.get(
     "DCGEO_RTT_CALIB", ROOT / "experiment" / "out" / "rtt_calibration.json"))
+
+# RIPE Atlas probe coordinates (Phase R). One static file from the same
+# ecosystem as the dumps (`fetch probes` downloads the daily archive);
+# probe-disk physics is OFF until it exists.
+PROBES = Path(os.environ.get("DCGEO_PROBES", DATA / "dumps" / "probes.json.bz2"))
+
+# ---------------------------------------------------------------------------
+# v1.0 physics + gating constants — every one measured, see the cited doc.
+# ---------------------------------------------------------------------------
+KM_PER_MS = float(os.environ.get("DCGEO_KM_PER_MS", "100"))  # light in fiber, round trip
+# from_neighbor operating point (PATH_STRUCTURE_FINDINGS.md: <=1 ms ->
+# 60.4% within 40 km, median 7 km; accuracy FALLS with looser budgets)
+NEIGHBOR_DELTA_MS = float(os.environ.get("DCGEO_NEIGHBOR_DELTA", "1.0"))
+# pairs seen >= this often gate on the edge table's delta MEDIAN instead of
+# a single-trace delta (REWRITE_PLAN §2b rule 2: min-deltas fluke small)
+NEIGHBOR_EDGE_MIN_N = int(os.environ.get("DCGEO_NEIGHBOR_EDGE_N", "5"))
+# probe-disk soundness slack (PIPELINE_AUDIT §1: raw validity 93.9%,
+# violations concentrated in anycast; slack absorbs coordinate fuzz)
+DISK_SLACK_KM = float(os.environ.get("DCGEO_DISK_SLACK_KM", "30"))
+DISK_STANDALONE_KM = float(os.environ.get("DCGEO_DISK_STANDALONE_KM", "100"))
+# probe sanitization (Trust-But-Verify screen): a probe whose disks
+# contradict truth more often than this share, on at least this many
+# truth-bearing observations, is dropped entirely
+PROBE_BAD_SHARE = float(os.environ.get("DCGEO_PROBE_BAD_SHARE", "0.05"))
+PROBE_MIN_N = int(os.environ.get("DCGEO_PROBE_MIN_N", "50"))
+# penultimate-hop -> destination transfer gate (PIPELINE_AUDIT §1:
+# ~62% city / ~74% <=100 km on 52-64% of traces at <=10 ms)
+PENULT_DELTA_MS = float(os.environ.get("DCGEO_PENULT_DELTA", "10.0"))
+# grading (harness v2): the field-standard metro credit radius, and the
+# bulk-default truth detector (Ashburn/tfbnw class artifacts)
+METRO_KM = float(os.environ.get("DCGEO_METRO_KM", "40"))
+BULK_SHARE = float(os.environ.get("DCGEO_BULK_SHARE", "0.5"))
+BULK_MIN_N = int(os.environ.get("DCGEO_BULK_MIN_N", "50"))
+# fusion v2: candidates whose places lie within this radius are ONE place
+# ("Frankfurt" vs "Frankfurt am Main" reinforce instead of competing)
+GEOMETRY_MERGE_KM = float(os.environ.get("DCGEO_GEOMETRY_MERGE_KM", "25"))
+# measured poison-token kill (M4): a gazetteer token whose verdicts
+# disagree with co-hostname anchors more often than this is blocked
+POISON_WRONG = float(os.environ.get("DCGEO_POISON_WRONG", "0.8"))
+POISON_MIN_N = int(os.environ.get("DCGEO_POISON_MIN_N", "30"))
+# fusion generation: "v2" = place-geometry grouping + per-token dedup +
+# granularity (the shipped default); "v1" = the exact pre-rewrite fusion,
+# kept ONLY so harness v2 could prove it reproduces the audited numbers
+FUSION = os.environ.get("DCGEO_FUSION", "v2")
 
 # Optional extra gazetteer sources (only loaded if the file exists). Get them:
 #   GeoNames  : https://download.geonames.org/export/dump/cities15000.zip (unzip the .txt)
@@ -122,7 +179,16 @@ PRIORS = {
                              # city (measured 2026-07-22 on hostname-proven
                              # hops: 55% raw, all misses from a few ASNs now
                              # in BGP_EXCLUDE_ASNS — ASN_FACILITY_FINDINGS.md)
-    "neighbor": 0.45,        # reserved for phase 4 (neighbouring /24 borrow)
+    "neighbor": 0.45,        # M3 from_neighbor: adjacent single-city anchor,
+                             # <=1 ms — measured 60.4% within 40 km
+                             # (PATH_STRUCTURE_FINDINGS); never certainty
+    "penultimate": 0.60,     # M7 entry-edge transfer to a destination:
+                             # measured ~62% city / ~74% <=100 km at
+                             # <=10 ms (PIPELINE_AUDIT §1)
+    "disk": 0.50,            # Phase R standalone locator: nearest city
+                             # inside a <=100 km probe disk (IPmap
+                             # single-radius reports 80.3% city; ours is
+                             # graded per run — see the harness report)
     # RTT consistency (city level): a neighbouring located hop whose RTT
     # delta physically FITS this city corroborates it; it can never create
     # a verdict alone (calibrated from experiment/RTT_CITY_FINDINGS.md).

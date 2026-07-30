@@ -116,10 +116,16 @@ ws ye yt za zm zw
 """.split())
 
 
-def decode_token(token: str) -> list[Candidate]:
+def decode_token(token: str, whole_label: bool = True) -> list[Candidate]:
     """All the coded-place readings of one token (often empty, sometimes
     several — a token can be both a metro code and a region code; the fusion
-    scorer sorts out which reading wins)."""
+    scorer sorts out which reading wins).
+
+    whole_label: whether the token was an entire dot-label of the hostname.
+    The 2-letter COUNTRY reading is only allowed then (M4): interface
+    fragments ("be-2", "hu0-1") live inside hyphenated labels, while
+    ccTLD-style country hints are their own label ("r1.be.example.net").
+    """
     out: list[Candidate] = []
     t = token.lower()
     P = config.PRIORS
@@ -127,12 +133,13 @@ def decode_token(token: str) -> list[Candidate]:
     # IATA metro code ("lon", "par", "nyc")
     if t in IATA_METRO:
         city, cc, lat, lon = IATA_METRO[t]
-        out.append(Candidate(city, cc, lat, lon, "dns_metro", P["dns_metro"], t))
+        out.append(Candidate(city, cc, lat, lon, "dns_metro", P["dns_metro"], t, token=t))
 
     # distinctive region/state code ("nsw", "tas")
     if t in REGION_CODES:
         name, cc, lat, lon = REGION_CODES[t]
-        out.append(Candidate(name, cc, lat, lon, "dns_region", P.get("dns_region", 0.55), t))
+        out.append(Candidate(name, cc, lat, lon, "dns_region",
+                             P.get("dns_region", 0.55), t, token=t))
 
     # CLLI-style: exactly 6 letters = KNOWN city abbreviation + US/CA state.
     # We refuse to decode unknown 4-char heads just because the tail looks
@@ -143,7 +150,8 @@ def decode_token(token: str) -> list[Candidate]:
             city, cc = CLLI_CITY[head]
             st = US_STATES.get(tail) or CA_PROV.get(tail)
             lat, lon = (st[1], st[2]) if st else (None, None)
-            out.append(Candidate(city, cc, lat, lon, "dns_clli", P["dns_clli"], t))
+            out.append(Candidate(city, cc, lat, lon, "dns_clli",
+                                 P["dns_clli"], t, token=t))
 
     # bare country code — corroboration only (no city, lowest weight).
     # A few 2-letter codes are skipped because in ROUTER names their network
@@ -151,9 +159,10 @@ def decode_token(token: str) -> list[Candidate]:
     # gw=gateway (vs Guinea-Bissau), cr=core router (vs Costa Rica). Codes
     # that double as common ccTLDs (br, pe, ar, mx) stay — the TLD label is
     # a genuine country hint.
-    if len(t) == 2 and t in COUNTRY_CODES and t not in _NETWORK_WORDS:
+    if (whole_label and len(t) == 2 and t in COUNTRY_CODES
+            and t not in _NETWORK_WORDS):
         out.append(Candidate("", t.upper(), None, None, "dns_country",
-                             P.get("dns_country", 0.30), t))
+                             P.get("dns_country", 0.30), t, token=t))
 
     return out
 

@@ -7,7 +7,11 @@ module just loads them where the runtime can reach them:
     city_rtt table      per-pair n / dist_km / p10 / median / p90 —
                         read by locate_trace's RTT consistency signal and
                         by `traceroute` ("expected vs seen")
-    meta rtt_calibration  the distance-band envelope JSON, kept verbatim
+
+The `rtt_calibration` meta blob is GONE (v1.0, REWRITE_PLAN §8): it was
+written and never read by any code, and its ratio_p10 was 0.00 for both
+bands beyond 3,000 km — dead weight posing as calibration. The signal is
+corroboration-only and reads city_rtt directly.
 
 Pairs are stored with gazetteer-normalized names and city_a <= city_b, so a
 lookup never has to try both orders. Re-importing replaces everything.
@@ -15,7 +19,6 @@ lookup never has to try both orders. Re-importing replaces everything.
 from __future__ import annotations
 
 import csv
-import json
 from pathlib import Path
 
 from .. import config
@@ -33,10 +36,8 @@ KM_PER_MS = 100.0                   # fiber floor, same constant as locate/
 MAX_MEDIAN_MS = 1000.0
 
 
-def build(conn, pairs_csv: Path | None = None,
-          calib_json: Path | None = None) -> dict:
+def build(conn, pairs_csv: Path | None = None) -> dict:
     pairs_csv = Path(pairs_csv or config.RTT_PAIRS)
-    calib_json = Path(calib_json or config.RTT_CALIB)
     if not pairs_csv.exists():
         raise SystemExit(f"RTT pairs file not found: {pairs_csv} "
                          f"(run experiment/rtt_cities.py first, or set "
@@ -64,11 +65,8 @@ def build(conn, pairs_csv: Path | None = None,
         "INSERT OR REPLACE INTO city_rtt(city_a,cc_a,city_b,cc_b,n,dist_km,"
         "p10,median,p90) VALUES (?,?,?,?,?,?,?,?,?)", rows)
 
-    calib = None
-    if calib_json.exists():
-        calib = calib_json.read_text(encoding="utf-8")
-        dbm.set_meta(conn, "rtt_calibration", calib)
+    # v1.0: any stale rtt_calibration blob from an older import is removed
+    conn.execute("DELETE FROM meta WHERE key='rtt_calibration'")
     dbm.set_meta(conn, "rtt_pairs_source", str(pairs_csv))
     conn.commit()
-    return {"city_rtt": len(rows), "skipped_unphysical": skipped,
-            "calibration": "stored" if calib else "not found"}
+    return {"city_rtt": len(rows), "skipped_unphysical": skipped}
