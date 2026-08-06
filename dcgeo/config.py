@@ -46,6 +46,14 @@ ATLAS_DUMP = Path(os.environ.get(
 IPINFO_DUMP = Path(os.environ.get(
     "DCGEO_IPINFO", _DL / "ipinfo_location.2026-05-20.json.gz"))
 
+# the IPinfo snapshot mirror (ipinfo-full daily snapshots, ripe-atlas
+# HOURLY traceroute dumps, peeringdb back to 2010). Credentials are the
+# console's "Access Keys" export; the account is read-only by policy.
+MIRROR_CREDS = Path(os.environ.get(
+    "DCGEO_MIRROR_CREDS", _DL / "credentials.json"))
+MIRROR_IPINFO_BUCKET = os.environ.get("DCGEO_MIRROR_IPINFO", "ipinfo-full")
+MIRROR_ATLAS_BUCKET = os.environ.get("DCGEO_MIRROR_ATLAS", "ripe-atlas")
+
 # Directories scanned when you don't pass a dump path (the interactive picker
 # in ingest/dumps.py). Separate several dirs with the OS path separator (";"
 # on Windows, ":" on Linux).

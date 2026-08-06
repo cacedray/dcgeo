@@ -8,10 +8,13 @@ file on purpose — this IS the outgoing surface.
     fetch_peeringdb()   CAIDA's daily PeeringDB mirror
     fetch_bgp()         RIS latest-bview.gz, then extract the
                         prefix->origin table (ingest/bgp.extract_bview)
-    fetch_ipinfo()      only when IPINFO_TOKEN or DCGEO_IPINFO_URL is set;
-                        until then it's a manual download into Downloads
+    fetch_ipinfo()      newest daily snapshot from the snapshot mirror
+                        mirror (or an explicit DCGEO_IPINFO_URL if set)
     fetch(kind, dry)    dispatcher — "all" runs the lot, one failure does
                         not stop the others
+
+    mirror_list/get()    read the IPinfo snapshot mirror through the
+                        the mirror's download endpoint (see the mirror section below)
 
 Downloads land in dcgeo/data/dumps (already in the dump picker's search
 path, gitignored) and are skipped when the newest remote file is already
@@ -21,13 +24,18 @@ be downloaded without touching the network for more than listings.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import json
 import os
 import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from .. import config
@@ -175,16 +183,111 @@ def fetch_bgp(dry=False, max_entries=0) -> Path | None:
     return table
 
 
-def fetch_ipinfo(dry=False) -> Path | None:
-    """Auth-gated: does nothing until IPINFO_TOKEN / DCGEO_IPINFO_URL is
-    set — for now the dump is downloaded by hand into Downloads."""
-    if not IPINFO_URL:
-        _log("[ipinfo] no IPINFO_TOKEN / DCGEO_IPINFO_URL set — manual "
-             "download (newest local ipinfo_location.*.json.gz is used)")
+# ----------------------------------------------------------------------
+# the IPinfo snapshot mirror
+# ----------------------------------------------------------------------
+MIRROR_INTERNAL = "http://127.0.0.1:9000"          
+MIRROR_REGION = os.environ.get("DCGEO_MIRROR_REGION", "us-east-1")
+
+
+def _mirror_creds():
+    """(access key, secret, console base) from a local JSON file."""
+    if not config.MIRROR_CREDS.exists():
         return None
-    name = f"ipinfo_location.{date.today().isoformat()}.json.gz"
-    _log("[ipinfo] configured URL")
-    return _download(IPINFO_URL, DEST / name, dry)
+    c = json.loads(config.MIRROR_CREDS.read_text())
+    if not (c.get("accessKey") and c.get("secretKey")):
+        return None
+    return c["accessKey"], c["secretKey"], c["url"].split("/api/")[0]
+
+
+def _mirror_share_url(path: str, params: dict | None = None,
+                     expires: int = 3600) -> str:
+    """A presigned GET, wrapped in the mirror's download endpoint."""
+    ak, sk, console = _mirror_creds()
+    now = datetime.now(timezone.utc)
+    amzdate = now.strftime("%Y%m%dT%H%M%SZ")
+    scope = f"{now.strftime('%Y%m%d')}/{MIRROR_REGION}/s3/aws4_request"
+
+    def enc(s, safe=""):
+        return urllib.parse.quote(str(s), safe=safe + "-_.~")
+
+    q = dict(params or {})
+    q.update({"X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+              "X-Amz-Credential": f"{ak}/{scope}", "X-Amz-Date": amzdate,
+              "X-Amz-Expires": str(expires), "X-Amz-SignedHeaders": "host"})
+    canon_q = "&".join(f"{enc(k)}={enc(v)}" for k, v in sorted(q.items()))
+    canon_uri = enc(path, safe="/")
+    host = urllib.parse.urlparse(MIRROR_INTERNAL).netloc
+    creq = "\n".join(["GET", canon_uri, canon_q, f"host:{host}\n", "host",
+                      "UNSIGNED-PAYLOAD"])
+    sts = "\n".join(["AWS4-HMAC-SHA256", amzdate, scope,
+                     hashlib.sha256(creq.encode()).hexdigest()])
+    key = ("AWS4" + sk).encode()
+    for msg in (now.strftime("%Y%m%d"), MIRROR_REGION, "s3", "aws4_request"):
+        key = hmac.new(key, msg.encode(), hashlib.sha256).digest()
+    sig = hmac.new(key, sts.encode(), hashlib.sha256).hexdigest()
+    signed = f"{MIRROR_INTERNAL}{canon_uri}?{canon_q}&X-Amz-Signature={sig}"
+    b64 = base64.urlsafe_b64encode(signed.encode()).decode().rstrip("=")
+    return f"{console}/api/v1/download-shared-object/{b64}"
+
+
+def mirror_list(bucket: str, prefix: str = "") -> list[tuple[str, str, int]]:
+    """(key, last-modified, size) for every object under prefix."""
+    out, token = [], ""
+    while True:
+        p = {"list-type": "2", "max-keys": "1000"}
+        if prefix:
+            p["prefix"] = prefix
+        if token:
+            p["continuation-token"] = token
+        url = _mirror_share_url(f"/{bucket}", p)
+        with urllib.request.urlopen(
+                urllib.request.Request(url, headers=UA), timeout=60) as r:
+            body = r.read().decode("utf-8", "replace")
+        out += [(k, d, int(s)) for k, d, s in zip(
+            re.findall(r"<Key>([^<]*)</Key>", body),
+            re.findall(r"<LastModified>([^<]*)</LastModified>", body),
+            re.findall(r"<Size>([^<]*)</Size>", body))]
+        nxt = re.findall(r"<NextContinuationToken>([^<]*)<", body)
+        if not nxt:
+            return out
+        token = nxt[0]
+
+
+def mirror_get(bucket: str, key: str, dest: Path, dry=False) -> Path | None:
+    have = _local(dest.name)
+    if have:
+        _log(f"    already local: {have}")
+        return have
+    if dry:                       # don't mint a signature just to print it
+        _log(f"    WOULD download mirror://{bucket}/{key}\n      -> {dest}")
+        return None
+    return _download(_mirror_share_url(f"/{bucket}/{key}"), dest, dry)
+
+
+def fetch_ipinfo(dry=False) -> Path | None:
+    """Newest IPinfo location snapshot.
+
+    An explicit DCGEO_IPINFO_URL / IPINFO_TOKEN link wins; otherwise the
+    snapshot mirror, which carries one snapshot per day (uploaded
+    ~14:00 UTC) as both .json.gz and .parquet — we take the .json.gz the
+    loader already reads."""
+    if IPINFO_URL:
+        name = f"ipinfo_location.{date.today().isoformat()}.json.gz"
+        _log("[ipinfo] configured URL")
+        return _download(IPINFO_URL, DEST / name, dry)
+    if _mirror_creds() is None:
+        _log(f"[ipinfo] no DCGEO_IPINFO_URL and no mirror credentials at "
+             f"{config.MIRROR_CREDS} — manual download (newest local "
+             f"ipinfo_location.*.json.gz is used)")
+        return None
+    bucket = config.MIRROR_IPINFO_BUCKET
+    keys = [k for k, _, _ in mirror_list(bucket) if k.endswith(".json.gz")]
+    if not keys:
+        raise SystemExit(f"[ipinfo] no *.json.gz in mirror://{bucket}")
+    key = max(keys)                        # names are ISO-dated -> lexicographic
+    _log(f"[ipinfo] mirror://{bucket}/{key}")
+    return mirror_get(bucket, key, DEST / Path(key).name, dry)
 
 
 # RIPE Atlas probe metadata archive (Phase R: probe-disk physics). One
