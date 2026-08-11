@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS ixfac (
 );
 CREATE INDEX IF NOT EXISTS idx_ixfac_ix ON ixfac(ix_id);
 
--- REFERENCE: measured city-to-city RTT priors (experiment/rtt_cities.py,
+-- REFERENCE: measured city-to-city RTT priors (archive/experiment/scripts/rtt_cities.py,
 -- imported by `learn rtt`). Cities are stored normalized (gazetteer.norm),
 -- pair rows keyed with cityA <= cityB. Used by the RTT consistency signal
 -- and by `traceroute` to say "expected vs seen".
@@ -94,7 +94,7 @@ CREATE TABLE IF NOT EXISTS city_rtt (
 );
 
 -- REFERENCE: BGP origin ASN per announced prefix (majority vote over a RIS
--- collector's peers; extracted from a bview by experiment/bgp_origin.py,
+-- collector's peers; extracted from a bview by archive/experiment/scripts/bgp_origin.py,
 -- imported by `learn bgp`). A bare IP's origin ASN -> netfac -> candidate
 -- buildings: the fac_bgp signal in locate/facility.py. agreement < 1.0
 -- flags MOAS/contested prefixes; the signal only trusts unanimous ones.

@@ -1,6 +1,6 @@
 """Import measured city-pair RTT statistics into the state DB.
 
-The statistics come from experiment/rtt_cities.py (millions of hop-to-hop
+The statistics come from archive/experiment/scripts/rtt_cities.py (millions of hop-to-hop
 RTT deltas between confidently-located cities, aggregated per pair). This
 module just loads them where the runtime can reach them:
 
@@ -30,7 +30,7 @@ KM_PER_MS = 100.0                   # fiber floor, same constant as locate/
 
 # Physical sanity: a pair whose MEDIAN delta is below its light-in-fiber
 # floor carries a wrong city on one side (measured: 39% of >=200 km pairs,
-# experiment/RTT_CITY_FINDINGS.md) — importing it would make the RTT signal
+# archive/experiment/md/RTT_CITY_FINDINGS.md) — importing it would make the RTT signal
 # corroborate the very mislocations it exists to catch. Absurdly slow
 # medians (satellite/bufferbloat artifacts) are dropped too.
 MAX_MEDIAN_MS = 1000.0
@@ -40,7 +40,7 @@ def build(conn, pairs_csv: Path | None = None) -> dict:
     pairs_csv = Path(pairs_csv or config.RTT_PAIRS)
     if not pairs_csv.exists():
         raise SystemExit(f"RTT pairs file not found: {pairs_csv} "
-                         f"(run experiment/rtt_cities.py first, or set "
+                         f"(run archive/experiment/scripts/rtt_cities.py first, or set "
                          f"DCGEO_RTT_PAIRS)")
 
     rows, skipped = [], 0

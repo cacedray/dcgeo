@@ -7,7 +7,7 @@ scrap of facility-level evidence we hold, the same way the city scorer works
 
     fac_brand    the hostname carries the facility OPERATOR's brand token
                  ("eqx", "eqix", "telehouse", "dlr", ...). Measured in
-                 experiment/DC_TOKEN_FINDINGS.md: 79-84% of anchored brand
+                 archive/experiment/md/DC_TOKEN_FINDINGS.md: 79-84% of anchored brand
                  hits are city-consistent -> weight 0.75.
     fac_code     a hostname label part equals a facility CODE that appears
                  in this facility's PeeringDB name ("fr5" -> "Equinix FR5 -
@@ -59,7 +59,7 @@ from ..hostname.domains import registered_domain
 from ..hostname.gazetteer import city_match, norm
 from ..store import db as dbm
 
-# Curated colo-brand aliases (from experiment/dc_tokens.py). Each alias maps
+# Curated colo-brand aliases (from archive/experiment/scripts/dc_tokens.py). Each alias maps
 # to the substrings that identify the OWNING ORG in PeeringDB — acquisitions
 # included (Interxion and TeleCity facilities live under Digital Realty).
 BRAND_ALIASES = {

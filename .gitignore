@@ -10,25 +10,29 @@
 __pycache__/
 *.py[cod]
 
-# large derived experiment artifacts (regenerate: experiment/rtt_cities.py locate)
-experiment/out/rtt_ip_city.csv
-experiment/out/*.log
-experiment/out/census_*_ip_city.csv
-experiment/out/census_*.parse.pkl.gz
-experiment/out/truth_arb_traces.jsonl.gz
-# regenerable dump-parse caches + per-IP tables (coverage_matrix.py ~2min,
-# path_structure.py ~4min incl. the Rust passes); the .txt reports and the
-# small matrix CSV are the evidence and stay tracked
-experiment/out/covmat_*.hops.txt
-experiment/out/covmat_*.dsts.tsv
-experiment/out/pathstats_*.jsonl
-experiment/out/pathstats_*_anchors.tsv
-experiment/out/pathstats_*_uips.csv
+# Derived experiment artifacts: big, regenerable, not evidence. The patterns
+# are path-agnostic so they keep matching when an experiment is retired from
+# experiment/out/ into archive/experiment/out/.
+#
+# per-IP tables + run logs (rtt_cities.py locate, dc_census.py)
+rtt_ip_city.csv
+**/out/*.log
+census_*_ip_city.csv
+census_*.parse.pkl.gz
+truth_arb_traces.jsonl.gz
+# dump-parse caches (coverage_matrix.py ~2min, path_structure.py ~4min incl.
+# the Rust passes); the .txt reports and the small matrix CSV are the evidence
+# and stay tracked
+covmat_*.hops.txt
+covmat_*.dsts.tsv
+pathstats_*.jsonl
+pathstats_*_anchors.tsv
+pathstats_*_uips.csv
 # per-row graded dumps from the truth-epoch study (truth_epochs.py) and the
 # retro era runs (retro_runs.py) — ~276 MB, regenerable from the run DBs on the
 # run machine; the *_summary.json / *_grade_*.json / digests are the evidence
-experiment/out/epochs_rows_*.tsv.gz
-experiment/out/epochs_adjud_*.tsv.gz
-experiment/out/epochs_census.tsv.gz
-experiment/out/retro_rows_*.tsv.gz
-experiment/out/retro_ptr_src_*.tsv.gz
+epochs_rows_*.tsv.gz
+epochs_adjud_*.tsv.gz
+epochs_census.tsv.gz
+retro_rows_*.tsv.gz
+retro_ptr_src_*.tsv.gz

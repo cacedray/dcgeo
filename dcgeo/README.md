@@ -5,7 +5,7 @@ calibrated probability and an evidence trail, then a ranked guess at the
 **building** (PeeringDB facility). One Python package, one SQLite state file
 (`dcgeo/data/dcgeo.db`): you **learn** data in, then **ask** questions.
 
-v1.0 is the signal-frozen rewrite (`experiment/REWRITE_PLAN.md`): the unit
+v1.0 is the signal-frozen rewrite (`archive/experiment/md/REWRITE_PLAN.md`): the unit
 of data is the **hop-in-a-trace** (per-dump context files + a derived
 adjacency store), physics is probe-anchored (Phase R disks), unlocated hops
 inherit from single adjacent anchors (`from_neighbor`), destinations get

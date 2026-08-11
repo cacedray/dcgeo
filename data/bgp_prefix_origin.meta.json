@@ -1,0 +1,12 @@
+{
+  "dump": "latest-bview.gz",
+  "records": 1377555,
+  "peers": 146,
+  "timestamp": "2026-07-22T08:00:00+00:00",
+  "v4": 1117549,
+  "v6": 259795,
+  "moas": 6664,
+  "no_vote": 208,
+  "max_entries": 16,
+  "seconds": 36
+}

@@ -5,7 +5,7 @@ Two halves:
 `extract_bview()` streams a RIPE RIS bview (full routing-table snapshot,
 MRT TABLE_DUMP_V2, RFC 6396/8050) and majority-votes the origin ASN of
 every announced prefix across the collector's peers — a port of
-experiment/bgp_origin.py (kept there as the frozen record). Stdlib-only.
+archive/experiment/scripts/bgp_origin.py (kept there as the frozen record). Stdlib-only.
 The LAST ASN of an AS_PATH is the network that originates the prefix;
 paths ending in an AS_SET cast no vote. MOAS prefixes keep their vote
 share so downstream can demand consensus (agreement < 1.0).
@@ -46,7 +46,7 @@ def _log(msg):
 
 
 # ----------------------------------------------------------------------
-# bview -> prefix,origin csv.gz  (port of experiment/bgp_origin.py)
+# bview -> prefix,origin csv.gz  (port of archive/experiment/scripts/bgp_origin.py)
 # ----------------------------------------------------------------------
 MRT_TD2 = 13                       # TABLE_DUMP_V2
 SUB_PEER_INDEX = 1
@@ -241,7 +241,7 @@ def build(conn, path=None) -> dict:
     for p in paths:
         if not p.exists():
             raise SystemExit(f"prefix->origin table not found: {p} "
-                             f"(fetch bgp / experiment/bgp_origin.py, or "
+                             f"(fetch bgp / archive/experiment/scripts/bgp_origin.py, or "
                              f"set DCGEO_BGP_ORIGINS)")
 
     merged, skipped = _read_table(paths[0])

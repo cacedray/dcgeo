@@ -213,8 +213,8 @@ def main(argv=None):
     lp.add_argument("kind", choices=["csv", "traceroutes", "rtt", "bgp"])
     lp.add_argument("path", nargs="?",
                     help="input file (omit to pick from discovered dumps; "
-                         "rtt: defaults to the experiment's city-pair CSV; "
-                         "bgp: to the experiment's prefix->origin CSV)")
+                         "rtt: defaults to data/rtt_city_pairs.csv; "
+                         "bgp: to data/bgp_prefix_origin.csv.gz)")
     lp.add_argument("--limit", type=int, default=0,
                     help="max traceroutes to read (0 = all)")
     lp.add_argument("--no-resolve", action="store_false", dest="resolve",
@@ -314,8 +314,8 @@ def main(argv=None):
     ir.add_argument("--probes", type=Path, default=None,
                     help="RIPE probe archive (default: newest discovered)")
     ir.add_argument("--bgp", type=Path, default=None,
-                    help="prefix->origin table (default: experiment output "
-                         "if present, else skipped)")
+                    help="prefix->origin table (default: data/"
+                         "bgp_prefix_origin.csv.gz if present, else skipped)")
     ir.add_argument("--fetch", action="store_true", dest="do_fetch",
                     help="download the newest dumps first (ingest/fetch.py); "
                          "default is newest local files only")

@@ -50,8 +50,8 @@ python -m dcgeo learn bgp                           # prefix -> origin ASN -> pr
 - `--limit N` — stop after N traceroutes (0 = whole dump).
 - `--no-resolve` — store bare hop IPs, skip reverse-DNS.
 - `--reresolve` — re-resolve every hop IP (default: only IPs without a hostname).
-- `rtt` / `bgp` default to the experiment outputs
-  (`experiment/out/rtt_city_pairs.csv`, `experiment/out/bgp_prefix_origin.csv.gz`).
+- `rtt` / `bgp` default to the checked-in reference tables
+  (`data/rtt_city_pairs.csv`, `data/bgp_prefix_origin.csv.gz`).
 
 Reverse-DNS runs through **zdns** (Docker image `zdns-bp`, see
 `zdns/README.md`). *"zdns returned 0 hostnames"* = Docker down or image

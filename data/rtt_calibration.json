@@ -1,0 +1,80 @@
+{
+  "km_per_ms_rtt": 100.0,
+  "cutoff": 0.85,
+  "dump": "traceroute-2026-01-01T0400.bz2",
+  "generated": "2026-07-08T13:40:48",
+  "intra_city_median_ms": 0.41,
+  "intra_city_p90_ms": 4.98,
+  "bands": [
+    {
+      "km_lo": 0,
+      "km_hi": 100,
+      "pairs": 2079,
+      "events": 3526451,
+      "median_ms": 1.04,
+      "ratio_p10": 0.33,
+      "ratio_p50": 3.28,
+      "ratio_p90": 22.2
+    },
+    {
+      "km_lo": 100,
+      "km_hi": 300,
+      "pairs": 1808,
+      "events": 2268176,
+      "median_ms": 3.55,
+      "ratio_p10": 0.14,
+      "ratio_p50": 1.87,
+      "ratio_p90": 5.19
+    },
+    {
+      "km_lo": 300,
+      "km_hi": 700,
+      "pairs": 2037,
+      "events": 4330628,
+      "median_ms": 7.2,
+      "ratio_p10": 0.09,
+      "ratio_p50": 1.64,
+      "ratio_p90": 3.56
+    },
+    {
+      "km_lo": 700,
+      "km_hi": 1500,
+      "pairs": 1913,
+      "events": 2848039,
+      "median_ms": 15.29,
+      "ratio_p10": 0.03,
+      "ratio_p50": 1.57,
+      "ratio_p90": 2.79
+    },
+    {
+      "km_lo": 1500,
+      "km_hi": 3000,
+      "pairs": 1471,
+      "events": 1788465,
+      "median_ms": 27.69,
+      "ratio_p10": 0.01,
+      "ratio_p50": 1.41,
+      "ratio_p90": 2.29
+    },
+    {
+      "km_lo": 3000,
+      "km_hi": 6000,
+      "pairs": 1276,
+      "events": 1518715,
+      "median_ms": 48.44,
+      "ratio_p10": 0.0,
+      "ratio_p50": 1.17,
+      "ratio_p90": 2.22
+    },
+    {
+      "km_lo": 6000,
+      "km_hi": 20000,
+      "pairs": 4097,
+      "events": 3494136,
+      "median_ms": 102.31,
+      "ratio_p10": 0.0,
+      "ratio_p50": 1.32,
+      "ratio_p90": 2.01
+    }
+  ]
+}

@@ -38,9 +38,14 @@ TRUTH_DB = Path(os.environ.get("DCGEO_TRUTH", DATA / "truth.db"))
 # Where dcgeo READS: the input dumps (never modified)
 # ---------------------------------------------------------------------------
 _DL = Path.home() / "Downloads"
+
+# Repo-level data/ — checked-in REFERENCE tables dcgeo reads. Distinct from
+# DATA above (dcgeo/data/), which is scratch state dcgeo WRITES.
+REFDATA = ROOT / "data"
+
 PEERINGDB = Path(os.environ.get(
     "DCGEO_PEERINGDB", _DL / "peeringdb_2_dump_2026_06_08.json.bz2"))
-AIRPORTS = Path(os.environ.get("DCGEO_AIRPORTS", ROOT / "data" / "airports.dat"))
+AIRPORTS = Path(os.environ.get("DCGEO_AIRPORTS", REFDATA / "airports.dat"))
 ATLAS_DUMP = Path(os.environ.get(
     "DCGEO_ATLAS", _DL / "traceroute-2026-06-07T2300.bz2"))
 IPINFO_DUMP = Path(os.environ.get(
@@ -62,18 +67,20 @@ DUMP_DIRS = [Path(p) for p in os.environ.get(
 ).split(os.pathsep) if p]
 
 # Already-analyzed CSVs from the legacy pipeline, used to seed a fresh corpus.
-SEED_CSVS = [ROOT / "out" / "analyze_hops.csv", ROOT / "out" / "hop_tokens.csv"]
+# (Produced by the week-1/2 scripts now in archive/legacy/scripts/.)
+SEED_CSVS = [REFDATA / "seed" / "analyze_hops.csv",
+             REFDATA / "seed" / "hop_tokens.csv"]
 
-# BGP prefix -> origin-ASN table (experiment/bgp_origin.py output, extracted
-# from a RIS latest-bview.gz). `learn bgp` imports it into prefix_origin.
+# BGP prefix -> origin-ASN table, extracted from a RIS latest-bview.gz by
+# archive/experiment/scripts/bgp_origin.py. `learn bgp` imports it into
+# prefix_origin.
 BGP_ORIGINS = Path(os.environ.get(
-    "DCGEO_BGP_ORIGINS",
-    ROOT / "experiment" / "out" / "bgp_prefix_origin.csv.gz"))
+    "DCGEO_BGP_ORIGINS", REFDATA / "bgp_prefix_origin.csv.gz"))
 
 # ASNs whose netfac presence must NOT vote for a building (fac_bgp signal).
 # First group: measured wrong on a 50/50 HOLDOUT split of the eval CSV
-# (experiment/bgp_exclude_holdout.py, 2026-07-26): only 13194 + 13649
-# survive both split mirrors (precision 80->89% and 86->92% on the
+# (archive/experiment/scripts/bgp_exclude_holdout.py, 2026-07-26): only
+# 13194 + 13649 survive both split mirrors (precision 80->89% and 86->92% on the
 # respective holdouts). The old list's 45430/2856/1930 were in-sample
 # fits — 2856 and 1930 never produced a single pin at all — and are gone.
 # Second group: hyperscalers, whose serving buildings are own-builds
@@ -86,13 +93,14 @@ BGP_EXCLUDE_ASNS = frozenset(
         "16509,14618,8075,15169,396982"          # AWS, AWS, Azure, Google, GCP
     ).split(",") if a.strip())
 
-# Measured city-pair RTT statistics (experiment/rtt_cities.py output).
-# `learn rtt` imports them into the city_rtt table + meta; the RTT
-# consistency signal and `traceroute` read them from there.
+# Measured city-pair RTT statistics (produced by
+# archive/experiment/scripts/rtt_cities.py). `learn rtt` imports them into the
+# city_rtt table + meta; the RTT consistency signal and `traceroute` read them
+# from there.
 RTT_PAIRS = Path(os.environ.get(
-    "DCGEO_RTT_PAIRS", ROOT / "experiment" / "out" / "rtt_city_pairs.csv"))
+    "DCGEO_RTT_PAIRS", REFDATA / "rtt_city_pairs.csv"))
 RTT_CALIB = Path(os.environ.get(
-    "DCGEO_RTT_CALIB", ROOT / "experiment" / "out" / "rtt_calibration.json"))
+    "DCGEO_RTT_CALIB", REFDATA / "rtt_calibration.json"))
 
 # RIPE Atlas probe coordinates (Phase R). One static file from the same
 # ecosystem as the dumps (`fetch probes` downloads the daily archive);
@@ -199,16 +207,16 @@ PRIORS = {
                              # graded per run — see the harness report)
     # RTT consistency (city level): a neighbouring located hop whose RTT
     # delta physically FITS this city corroborates it; it can never create
-    # a verdict alone (calibrated from experiment/RTT_CITY_FINDINGS.md).
+    # a verdict alone (calibrated from archive/experiment/md/RTT_CITY_FINDINGS.md).
     "rtt": 0.60,
     # facility-level signals (locate/facility.py), measured in
-    # experiment/DC_TOKEN_FINDINGS.md: anchored brand hits are 79-84%
+    # archive/experiment/md/DC_TOKEN_FINDINGS.md: anchored brand hits are 79-84%
     # city-consistent; brand-gated facility codes are near-certain.
     "fac_brand": 0.75,       # hostname names the building's operator (eqx)
     "fac_code": 0.80,        # + the operator's facility code (fr5, ld8)
     "fac_ixp": 0.45,         # exchange housed in this building (ixfac)
     "fac_netfac": 0.35,      # hostname's ASN lists presence here (netfac)
-    # org chain (measured 2026-07-22, experiment/ORG_FACILITY_FINDINGS.md):
+    # org chain (measured 2026-07-22, archive/experiment/md/ORG_FACILITY_FINDINGS.md):
     "fac_org": 0.70,         # operator's org OWNS the only org-owned facility
                              # in the city (78.0% single-pin on certain truth)
     "fac_org_sib": 0.30,     # a sibling ASN of the same org has a netfac row
