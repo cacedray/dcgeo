@@ -37,6 +37,6 @@ epochs_adjud_*.csv
 epochs_census.csv
 retro_rows_*.csv
 retro_ptr_src_*.csv
-# vantage-point measurement output (dcgeo/remote): per-hop tables grow fast
-# once the campaign runs. The *_summary.json stays tracked as the evidence.
-dcgeo/remote/out/*.csv
+# vantage-point measurement output (dcgeo/remote/test.py writes hops.csv
+# beside itself); per-hop tables grow fast once the campaign runs
+dcgeo/remote/*.csv
