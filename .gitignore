@@ -24,3 +24,11 @@ experiment/out/covmat_*.dsts.tsv
 experiment/out/pathstats_*.jsonl
 experiment/out/pathstats_*_anchors.tsv
 experiment/out/pathstats_*_uips.csv
+# per-row graded dumps from the truth-epoch study (truth_epochs.py) and the
+# retro era runs (retro_runs.py) — ~276 MB, regenerable from the run DBs on the
+# run machine; the *_summary.json / *_grade_*.json / digests are the evidence
+experiment/out/epochs_rows_*.tsv.gz
+experiment/out/epochs_adjud_*.tsv.gz
+experiment/out/epochs_census.tsv.gz
+experiment/out/retro_rows_*.tsv.gz
+experiment/out/retro_ptr_src_*.tsv.gz
