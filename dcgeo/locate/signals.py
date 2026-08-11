@@ -24,8 +24,8 @@ path from this module.
 """
 from __future__ import annotations
 
-from .. import config
-from ..candidate import Candidate
+from ..core import config
+from ..core.candidate import Candidate
 from ..hostname import gazetteer, places, tokenize
 from ..learn import rules
 from ..store import db as dbm

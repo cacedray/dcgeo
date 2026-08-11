@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 
-from .. import config
+from ..core import config
 from . import parts, places
 from .domains import registered_domain
 from .tokenize import INTERFACE_PREFIXES

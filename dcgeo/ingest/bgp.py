@@ -35,7 +35,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .. import config
+from ..core import config
 from ..store import db as dbm
 
 CHUNK = 50000

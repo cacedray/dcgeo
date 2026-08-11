@@ -18,8 +18,8 @@ shape is unambiguous. Guessing here would poison the fusion scorer upstream.
 """
 from __future__ import annotations
 
-from .. import config
-from ..candidate import Candidate
+from ..core import config
+from ..core.candidate import Candidate
 
 # --- US states + DC (approximate centroids, for distance checks) -------------
 US_STATES = {

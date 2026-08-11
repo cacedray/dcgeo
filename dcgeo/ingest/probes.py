@@ -33,7 +33,7 @@ import json
 import sys
 from pathlib import Path
 
-from .. import config
+from ..core import config
 from ..report.text import haversine_km
 from . import atlas
 

@@ -10,7 +10,10 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-PKG = Path(__file__).resolve().parent       # .../dcgeo/dcgeo  (this package)
+# This module lives at dcgeo/core/config.py, so the package dir is TWO levels
+# up from the file and the repo root is three. Keep these in step if config.py
+# ever moves again — every path below hangs off them.
+PKG = Path(__file__).resolve().parents[1]   # .../dcgeo/dcgeo  (this package)
 ROOT = PKG.parent                           # .../dcgeo        (the whole repo)
 
 # ---------------------------------------------------------------------------

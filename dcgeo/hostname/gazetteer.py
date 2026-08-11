@@ -31,7 +31,7 @@ import csv
 import re
 import unicodedata
 
-from .. import config
+from ..core import config
 from ..store import db as dbm
 
 # Words that appear inside many city names but pin down no place on their own.

@@ -31,7 +31,7 @@ from __future__ import annotations
 import ipaddress
 from collections import defaultdict
 
-from .. import config
+from ..core import config
 from ..hostname.gazetteer import norm
 from ..report.text import haversine_km
 from ..store import db as dbm

@@ -31,8 +31,8 @@ import re
 import time
 from collections import Counter, defaultdict
 
-from .. import config
-from ..candidate import Candidate
+from ..core import config
+from ..core.candidate import Candidate
 from ..hostname import places
 from ..hostname.domains import registered_domain
 from ..hostname.gazetteer import city_match

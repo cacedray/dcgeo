@@ -20,7 +20,7 @@ from __future__ import annotations
 import sys
 import time
 
-from .. import config
+from ..core import config
 from ..hostname import gazetteer as gaz
 from ..hostname import tokenize
 from ..hostname.gazetteer import city_match

@@ -54,7 +54,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 
-from .. import config
+from ..core import config
 from ..hostname.domains import registered_domain
 from ..hostname.gazetteer import city_match, norm
 from ..store import db as dbm

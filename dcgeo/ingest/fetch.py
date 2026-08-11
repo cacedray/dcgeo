@@ -38,7 +38,7 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from .. import config
+from ..core import config
 from . import bgp as bgpmod
 
 ATLAS_INDEX = "https://data-store.ripe.net/datasets/atlas-daily-dumps/"

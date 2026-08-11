@@ -13,7 +13,7 @@ reading in the decoders.
 """
 from __future__ import annotations
 
-from ..candidate import Candidate
+from ..core.candidate import Candidate
 from ..store import db as dbm
 from . import decode, gazetteer
 

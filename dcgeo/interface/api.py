@@ -11,8 +11,8 @@ connection per request keeps it safe under WAL (readers don't block writers).
 """
 from __future__ import annotations
 
-from .locate import locate
-from .store import db as dbm
+from ..locate import locate
+from ..store import db as dbm
 
 
 def ipinfo_comparison(ip: str | None, db_path=None) -> dict | None:
@@ -22,7 +22,7 @@ def ipinfo_comparison(ip: str | None, db_path=None) -> dict | None:
     `--db some_run.db find ...` compares against that run's own truth."""
     if not ip:
         return None
-    from .store import truth as truthmod
+    from ..store import truth as truthmod
     tpath = truthmod.path_for(db_path)
     if not tpath.exists():
         return None
@@ -43,8 +43,8 @@ def ipinfo_comparison(ip: str | None, db_path=None) -> dict | None:
 def build_app():
     from fastapi import FastAPI
 
-    from . import __version__
-    from .hostname import explain as ex
+    from .. import __version__
+    from ..hostname import explain as ex
 
     app = FastAPI(title="dcgeo", version=__version__)
 

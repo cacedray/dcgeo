@@ -21,7 +21,7 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
-from .. import config
+from ..core import config
 from ..hostname.gazetteer import norm
 from ..store import db as dbm
 

@@ -39,7 +39,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from .. import config
+from ..core import config
 from ..hostname.gazetteer import norm
 from ..report.text import haversine_km
 

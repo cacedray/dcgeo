@@ -31,7 +31,7 @@ import sys
 import time
 from pathlib import Path
 
-from .. import config
+from ..core import config
 
 CTX_HEADER = ("#dcgeo-context v1\ttrace_id\tmsm_id\tprb_id\tdst\treached\t"
               "hop\tip\tminrtt\tnreplies\tmpls")

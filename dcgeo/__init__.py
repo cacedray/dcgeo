@@ -12,10 +12,12 @@ Two halves:
 
 THE MAP — where things happen:
 
-    cli.py        every command (parse args, dispatch — no logic)
-    config.py     every path and tunable, env-overridable
-    candidate.py  the one data shape all signals emit
-    api.py        optional HTTP wrapper (FastAPI)
+    core/         SHARED VOCABULARY   config.py: every path and tunable,
+                                      env-overridable; candidate.py: the one
+                                      data shape all signals emit
+    interface/    ENTRY POINTS        cli.py: every command (parse args,
+                                      dispatch — no logic); api.py: optional
+                                      HTTP wrapper (FastAPI)
 
     store/        WHAT IT REMEMBERS   SQLite schema + connection + helpers;
                                       graph.py: the derived adjacency store
@@ -49,7 +51,7 @@ THE MAP — where things happen:
 
 Start with:  python -m dcgeo info        (what is configured / reachable?)
 Then:        python -m dcgeo --help      (every command)
-Docs:        README.md (start) · USAGE.md (commands) · HOW_IT_WORKS.md (design)
+Docs:        README.md — commands, signals, fusion, grading, env vars
 """
 
 __version__ = "1.0.0"

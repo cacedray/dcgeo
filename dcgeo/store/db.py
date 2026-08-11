@@ -21,7 +21,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from .. import config
+from ..core import config
 
 _SCHEMA = (Path(__file__).resolve().parent / "schema.sql").read_text(encoding="utf-8")
 

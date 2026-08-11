@@ -30,7 +30,7 @@ import re
 import urllib.error
 import urllib.request
 
-from .. import config
+from ..core import config
 
 HINT_TYPES = ["clli", "iata", "metro", "region", "city", "locode", "country"]
 

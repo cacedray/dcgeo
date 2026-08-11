@@ -21,7 +21,7 @@ import bz2
 import json
 from pathlib import Path
 
-from .. import config
+from ..core import config
 from ..store import db as dbm
 
 

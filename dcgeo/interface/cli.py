@@ -18,8 +18,8 @@ import json
 import sys
 from pathlib import Path
 
-from . import config
-from .store import db as dbm
+from ..core import config
+from ..store import db as dbm
 
 
 # ----------------------------------------------------------------------
@@ -27,8 +27,8 @@ from .store import db as dbm
 # ----------------------------------------------------------------------
 def cmd_init(conn, args):
     """Build the reference tables (PeeringDB) + the gazetteer."""
-    from .hostname import gazetteer
-    from .ingest import peeringdb
+    from ..hostname import gazetteer
+    from ..ingest import peeringdb
     if config.PEERINGDB.exists():
         print(f"peeringdb: {peeringdb.build(conn)}", file=sys.stderr)
     else:
@@ -39,15 +39,15 @@ def cmd_init(conn, args):
 
 
 def cmd_learn(conn, args):
-    from .ingest import corpus, dumps
+    from ..ingest import corpus, dumps
     if args.kind == "rtt":
-        from .ingest import rtt
+        from ..ingest import rtt
         print(f"rtt: {rtt.build(conn, args.path)}", file=sys.stderr)
         dbm.set_meta(conn, "last_learn", args.kind)
         conn.commit()
         return
     if args.kind == "bgp":
-        from .ingest import bgp
+        from ..ingest import bgp
         print(f"bgp: {bgp.build(conn, args.path)}", file=sys.stderr)
         dbm.set_meta(conn, "last_learn", args.kind)
         conn.commit()
@@ -80,7 +80,7 @@ def cmd_learn_rules(conn, args):
     free local model; bare --llm picks whichever is available. Either way the
     proposals are validated against the anchors before storing.
     """
-    from .learn import llm, rules, templates
+    from ..learn import llm, rules, templates
     propose = None
     if args.llm is not None:
         provider = llm.pick_provider(args.llm)
@@ -97,7 +97,7 @@ def cmd_learn_rules(conn, args):
 
 def cmd_find(conn, args):
     from .api import ipinfo_comparison
-    from .locate import locate
+    from ..locate import locate
     v = locate(conn, args.target)
     cmp_ = ipinfo_comparison(v.get("ip"), db_path=args.db)
     if cmp_:                    # display-only — never fused (M2 rule 2)
@@ -106,11 +106,11 @@ def cmd_find(conn, args):
 
 
 def cmd_explain(conn, args):
-    from .hostname import explain as ex
+    from ..hostname import explain as ex
     result = ex.explain(conn, args.hostname, ip=args.ip)
     gloss = None
     if args.llm:
-        from .learn import llm
+        from ..learn import llm
         gloss = llm.gloss_hostname(result["hostname"],
                                    [l["label"] for l in result["labels"]])
         if gloss is None:
@@ -123,49 +123,49 @@ def cmd_explain(conn, args):
 
 
 def cmd_operator(conn, args):
-    from .report import operator
+    from ..report import operator
     operator.run(conn, args)
 
 
 def cmd_run(conn, args):
-    from .report import run as runmod
+    from ..report import run as runmod
     runmod.run(args)
 
 
 def cmd_indrun(conn, args):
     """Independent run: fresh DB + the newest of every dump, zero prior state."""
-    from .report import indrun
+    from ..report import indrun
     indrun.run(args)
 
 
 def cmd_bench(conn, args):
-    from .report import bench
+    from ..report import bench
     bench.run(conn, args)
 
 
 def cmd_stats(conn, args):
-    from .report import stats
+    from ..report import stats
     stats.run(conn, args)
 
 
 def cmd_info(conn, args):
-    from .report import info
+    from ..report import info
     info.run(conn, args)
 
 
 def cmd_dumps(conn, args):
-    from .ingest import dumps
+    from ..ingest import dumps
     dumps.list_dumps(args.kind)
 
 
 def cmd_fetch(conn, args):
     """Download the newest dumps — all outgoing calls live in ingest/fetch.py."""
-    from .ingest import fetch
+    from ..ingest import fetch
     fetch.fetch(args.kind, dry=args.dry)
 
 
 def cmd_traceroute(conn, args):
-    from .report import trace
+    from ..report import trace
     trace.run(conn, args)
 
 

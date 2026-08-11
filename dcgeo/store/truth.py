@@ -22,7 +22,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-from .. import config
+from ..core import config
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS truth_ip (

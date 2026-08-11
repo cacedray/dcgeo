@@ -22,7 +22,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .. import config
+from ..core import config
 
 KINDS = {
     "traceroute": ("traceroute*.bz2",),
