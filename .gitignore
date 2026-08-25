@@ -40,3 +40,9 @@ retro_ptr_src_*.csv
 # vantage-point measurement output (dcgeo/remote/test.py writes hops.csv
 # beside itself); per-hop tables grow fast once the campaign runs
 dcgeo/remote/*.csv
+# home-vantage campaign: regenerable bulk (Tranco cache, per-trace events)
+campaign_tranco.zip
+campaign_events.jsonl
+compare_events.jsonl
+compare_v2_scratch.db
+compare_v2_scratch.db-*
