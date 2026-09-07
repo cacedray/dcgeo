@@ -34,7 +34,16 @@ def _load(path: Path) -> dict:
 
 
 def build(conn, path: Path | None = None) -> dict:
-    data = _load(Path(path or config.PEERINGDB))
+    """`path`, else DCGEO_PEERINGDB, else the newest local dump. There is no
+    dated fallback: a hardcoded one would pin every table below to whatever
+    epoch was current when it was written."""
+    from . import dumps as dumpmod
+    src = Path(path) if path else (config.PEERINGDB or dumpmod.newest("peeringdb"))
+    if src is None:
+        raise SystemExit(
+            "no PeeringDB dump found — run `python -m dcgeo fetch peeringdb`, "
+            "pass one explicitly, or set DCGEO_PEERINGDB.")
+    data = _load(src)
 
     orgs = {o["id"]: o.get("name") for o in data.get("org", [])}
     conn.execute("DELETE FROM facility")

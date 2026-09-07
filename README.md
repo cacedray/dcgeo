@@ -16,9 +16,11 @@ dcgeo/
 │                  md/ findings · scripts/ the drivers · out/ their evidence.
 │                  Index: experiment/README.md
 │
-├─ data/           reference + pipeline input tables dcgeo reads:
-│                  airports.dat, bgp_prefix_origin.csv.gz, rtt_city_pairs.csv,
-│                  rtt_calibration.json, seed/ (legacy corpus seed CSVs)
+├─ data/           STATIC reference tables dcgeo reads, tracked in git:
+│                  airports.dat, cities15000.txt (GeoNames), unlocode.csv
+│                  (UN/LOCODE), reference/ (published place tables +
+│                  MANIFEST). Dated SNAPSHOTS live in dcgeo/data/dumps/
+│                  <source>/ instead — gitignored, newest-by-name wins.
 │
 ├─ docs/           INTERNET_MEASUREMENT.md — field guide: vantage points,
 │                  what rDNS can tell you

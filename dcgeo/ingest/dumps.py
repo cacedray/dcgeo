@@ -8,6 +8,13 @@ for the file kinds dcgeo eats, newest first:
     peeringdb    peeringdb*.json[.bz2]      (PeeringDB full dump)
     ipinfo       ipinfo*.json.gz            (IPinfo location dump)
     bgp          bgp_prefix_origin*.csv.gz  (extracted RIS prefix->origin)
+    probes       probes*.json[.bz2]         (Atlas probe archive)
+
+Each directory is scanned ONE level deep, because `fetch` files each source
+into its own subfolder (dumps/atlas, dumps/peeringdb, ...) while a hand-
+downloaded dump in Downloads sits flat. Where a dump lives never decides its
+kind — the NAME does, here — so moving a file between folders can't change
+a run.
 
 `pick()` is what `learn traceroutes` and `run` call when you don't pass a
 path: in a terminal it shows a numbered menu (Enter = newest); in a script/
@@ -57,8 +64,9 @@ class Dump:
 
 
 def discover(kind: str | None = None) -> list[Dump]:
-    """All matching dump files in the configured dirs — newest first by the
-    date IN THE NAME (mtime as tiebreak and for undated names)."""
+    """All matching dump files in the configured dirs and their immediate
+    subfolders — newest first by the date IN THE NAME (mtime as tiebreak and
+    for undated names)."""
     kinds = {kind: KINDS[kind]} if kind else KINDS
     seen: set[Path] = set()
     out: list[Dump] = []
@@ -67,7 +75,10 @@ def discover(kind: str | None = None) -> list[Dump]:
             continue
         for k, patterns in kinds.items():
             for pat in patterns:
-                for p in d.glob(pat):
+                # the dir itself plus its immediate subfolders — deep
+                # enough for dumps/<source>/, shallow enough that pointing
+                # DCGEO_DUMP_DIRS at a big tree (Downloads) stays instant
+                for p in (*d.glob(pat), *d.glob(f"*/{pat}")):
                     if p in seen or not p.is_file():
                         continue
                     seen.add(p)
@@ -75,6 +86,14 @@ def discover(kind: str | None = None) -> list[Dump]:
                     out.append(Dump(k, p, st.st_size, st.st_mtime))
     out.sort(key=lambda x: (x.date, x.mtime), reverse=True)
     return out
+
+
+def newest(kind: str) -> Path | None:
+    """The newest dump of a kind, or None. The one place code that only wants
+    "whatever the latest local <kind> is" should ask — never a dated literal
+    in config (see the SNAPSHOTS note in core/config.py)."""
+    found = discover(kind)
+    return found[0].path if found else None
 
 
 def _fmt_size(n: int) -> str:

@@ -183,19 +183,33 @@ The comparator (IPinfo epochs) lives in a sibling file, `<db>.truth.db`
 
 ## Inputs
 
-Nothing is downloaded unless you run `fetch`. A run uses, newest by the
-date in the filename from the dump dirs (`DCGEO_DUMP_DIRS`, default
-`~/Downloads` and `dcgeo/data/dumps`):
+Two kinds, and the split is deliberate.
 
-* `traceroute-<date>.bz2` — RIPE Atlas daily dump (+ its cached context /
-  graph / disk files in `dcgeo/data/context/`)
-* `peeringdb_2_dump_<date>.json` — PeeringDB
-* `probes.<date>.json.bz2` — RIPE probe coordinates (required)
-* `bgp_prefix_origin.<date>.csv.gz` — origins extracted from a RIS bview
-* `ipinfo_location.<date>.json.gz` — the comparator, compare stage only
+**Dated snapshots** — observations of a living system. Nothing is downloaded
+unless you run `fetch`, which files each source under `dcgeo/data/dumps/`
+(gitignored) in its own subfolder. A run takes the newest by the date IN THE
+FILENAME, searched one level deep in the dump dirs (`DCGEO_DUMP_DIRS`,
+default `~/Downloads` and `dcgeo/data/dumps`):
 
-plus the gazetteer files `data/airports.dat`, `dcgeo/data/cities15000.txt`,
-`dcgeo/data/unlocode.csv`, and zdns via Docker for reverse-DNS.
+| subfolder | file | what it is |
+|---|---|---|
+| `dumps/atlas/` | `traceroute-<date>T<hh>.bz2` | RIPE Atlas dump (+ its cached context / graph / disk files in `dcgeo/data/context/`) |
+| `dumps/peeringdb/` | `peeringdb_2_dump_<date>.json` | PeeringDB, via CAIDA's daily mirror |
+| `dumps/probes/` | `probes.<date>.json.bz2` | RIPE probe coordinates (**required** — no disk, no lock) |
+| `dumps/bgp/` | `bgp_prefix_origin.<date>.csv.gz` | origins extracted from a RIS `bview.<rrc>.<date>.gz` (kept beside it) |
+| `dumps/ipinfo/` | `ipinfo_location.<date>.json.gz` | the comparator — compare stage only, never scores |
+| `dumps/caida/` | `caida-cycle-<date>/*.warts.gz` | Ark team-probing traces |
+
+No dated filename is ever hardcoded in `config.py`: one would silently pin
+the engine to a stale epoch. Override a single source with `DCGEO_PEERINGDB`
+/ `DCGEO_PROBES` / `DCGEO_BGP_ORIGINS`, or pass a path. `fetch peeringdb` is
+free on a repeat run — CAIDA publishes once a day, so if today's dump is
+already local it never touches the network.
+
+**Static reference** — published, small, tracked in git under repo `data/`:
+`airports.dat`, `cities15000.txt` (GeoNames), `unlocode.csv` (UN/LOCODE) and
+`reference/*.csv` with its `MANIFEST.json`. These carry no epoch; a rebuild
+is a new release, not a new day. Plus zdns via Docker for reverse-DNS.
 
 ## Environment variables
 
@@ -205,8 +219,10 @@ Every knob in `core/config.py` is env-overridable. The engine's:
 `DCGEO_DISK_SLACK_KM`, `DCGEO_NEIGHBOR_DELTA`, `DCGEO_DIALECT_MIN_N` /
 `_PURITY` / `_MIN_ACC` / `_MIN_HOLDOUT`, `DCGEO_VANTAGE_LAT` / `_LON`,
 `DCGEO_PROBE_METRO_MS`; paths: `DCGEO_DATA`, `DCGEO_OUT`, `DCGEO_DB`,
-`DCGEO_TRUTH`, `DCGEO_DUMP_DIRS`, `DCGEO_PROBES`, `DCGEO_GEONAMES`,
-`DCGEO_LOCODE`, `DCGEO_AIRPORTS`; comparison: `DCGEO_METRO_KM`,
+`DCGEO_TRUTH`, `DCGEO_DUMPS`, `DCGEO_DUMP_DIRS`, `DCGEO_GEONAMES`,
+`DCGEO_LOCODE`, `DCGEO_AIRPORTS`; snapshot pins (all unset by default —
+newest local wins): `DCGEO_PEERINGDB`, `DCGEO_PROBES`, `DCGEO_BGP_ORIGINS`;
+comparison: `DCGEO_METRO_KM`,
 `DCGEO_BULK_SHARE`, `DCGEO_BULK_MIN_N`.
 
 ## Layout

@@ -80,8 +80,8 @@ def neighbor_pass(conn, anchors: dict, delta_ms: float | None = None) -> dict:
     """Walk the edge table once; for every non-anchor IP adjacent to an
     anchor, accumulate (anchor city, |delta_median|, n). The edge table
     already holds each pair's SIGNED delta distribution, so the gate reads
-    |delta_median| <= the budget — the distribution gate for n >= 5, the
-    observed delta for tiny n. Returns
+    |delta_median| <= the budget at any n (a pair seen once has a median too:
+    its single observation). Returns
     {ip: {"cities": {city_key: (city, cc, best_delta, n_obs)},
           "n_cities_any": int}}."""
     budget = config.NEIGHBOR_DELTA_MS if delta_ms is None else delta_ms

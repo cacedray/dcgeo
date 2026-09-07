@@ -41,13 +41,12 @@ from . import atlas
 def load_probes(path: Path | None = None) -> dict:
     """{probe_id: (lat, lon)} from a RIPE probe archive (json or json.bz2;
     both the archive layout {"objects": [...]} and a bare list work)."""
-    path = Path(path or config.PROBES)
-    if not path.exists():
-        from . import dumps as dumpmod
-        found = dumpmod.discover("probes")
-        if not found:
+    from . import dumps as dumpmod
+    path = Path(path) if path else config.PROBES
+    if path is None or not path.exists():
+        path = dumpmod.newest("probes")
+        if path is None:
             return {}
-        path = found[0].path
     opener = bz2.open if path.suffix == ".bz2" else open
     with opener(path, "rt", encoding="utf-8") as fh:
         data = json.load(fh)

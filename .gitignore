@@ -60,3 +60,10 @@ full3k_v2_brain.db-*
 # dcgeo/.gitignore's blanket data/ rule. The small DERIVED tables under
 # data/reference/ and their MANIFEST are tracked; rebuild both with
 #   python -m dcgeo reference --refresh
+#
+# Everything under repo data/ is STATIC reference and is TRACKED on purpose,
+# cities15000.txt (8 MB) and unlocode.csv (7 MB) included: they are published
+# vocabularies the engine reads, they change on a release cadence rather than
+# daily, and a checkout that has them scores the same as this one. DATED
+# snapshots are the opposite case and must never land here — they belong in
+# dcgeo/data/dumps/<source>/, which dcgeo/.gitignore covers.

@@ -16,11 +16,14 @@ file on purpose — this IS the outgoing surface.
     mirror_list/get()    read the IPinfo snapshot mirror through the
                         the mirror's download endpoint (see the mirror section below)
 
-Downloads land in dcgeo/data/dumps (already in the dump picker's search
-path, gitignored) and are skipped when the newest remote file is already
-local. Files stream to *.part and are renamed only when complete, so a
-broken download never masquerades as a dump. `dry=True` shows what would
-be downloaded without touching the network for more than listings.
+Downloads land in dcgeo/data/dumps/<source>/ — one subfolder per source
+(atlas, peeringdb, bgp, probes, ipinfo), already in the dump picker's search
+path and gitignored. A source whose newest snapshot is ALREADY LOCAL costs
+no network at all: `_have_today` answers from disk before the index is even
+listed, so re-running `fetch` on the same day is free. Files stream to
+*.part and are renamed only when complete, so a broken download never
+masquerades as a dump. `dry=True` shows what would be downloaded without
+touching the network for more than listings.
 """
 from __future__ import annotations
 
@@ -51,8 +54,14 @@ IPINFO_URL = os.environ.get("DCGEO_IPINFO_URL") or (
     "https://ipinfo.io/data/ipinfo_location.json.gz?token="
     + os.environ["IPINFO_TOKEN"] if os.environ.get("IPINFO_TOKEN") else "")
 
-DEST = config.DATA / "dumps"          # scanned by ingest/dumps.py already
 UA = {"User-Agent": "dcgeo-fetch (research)"}
+
+
+def dest(source: str) -> Path:
+    """dumps/<source>/ — created on demand. Kinds here are the SOURCE names
+    (atlas, bgp, ...), which are not always the dump-picker kind: the Atlas
+    daily dumps are the "traceroute" kind but live in dumps/atlas."""
+    return config.DUMPS / source
 
 
 def _log(msg):
@@ -76,10 +85,30 @@ def _head(url: str):
 
 
 def _local(name: str) -> Path | None:
-    """An existing copy of this file in ANY dump dir (Downloads included)."""
-    for d in [DEST, *config.DUMP_DIRS]:
+    """An existing copy of this file in ANY dump dir or its subfolders
+    (Downloads included) — so a dump filed under the old flat layout, or
+    downloaded by hand, is still recognised as already here."""
+    for d in [config.DUMPS, *config.DUMP_DIRS]:
         if (d / name).exists():
             return d / name
+        if d.is_dir():
+            for sub in d.glob(f"*/{name}"):
+                return sub
+    return None
+
+
+def _have_today(kind: str, day: date | None = None) -> Path | None:
+    """A local dump of this KIND already carrying today's date, or None.
+
+    The listings we scrape are cheap but not free, and a second `fetch` on
+    the same day can only ever re-find the file we already have. Asking disk
+    first makes the repeat run a no-op. Sources that publish more than once
+    a day (Atlas is hourly) are deliberately NOT gated on this."""
+    from . import dumps as dumpmod
+    want = (day or date.today()).isoformat()
+    for d in dumpmod.discover(kind):
+        if d.date == want:
+            return d.path
     return None
 
 
@@ -91,7 +120,7 @@ def _download(url: str, dest: Path, dry: bool) -> Path | None:
     if dry:
         _log(f"    WOULD download {url}\n      -> {dest}")
         return None
-    DEST.mkdir(parents=True, exist_ok=True)
+    dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     t0 = time.monotonic()
     with urllib.request.urlopen(
@@ -126,7 +155,8 @@ def fetch_traceroute(dry=False) -> Path | None:
                            _get_text(f"{ATLAS_INDEX}{day}/"))
         if names:
             name = max(names)
-            return _download(f"{ATLAS_INDEX}{day}/{name}", DEST / name, dry)
+            return _download(f"{ATLAS_INDEX}{day}/{name}",
+                             dest("atlas") / name, dry)
     raise SystemExit(f"[atlas] no traceroute file in the newest "
                      f"{min(5, len(days))} date dirs of {ATLAS_INDEX}")
 
@@ -134,7 +164,14 @@ def fetch_traceroute(dry=False) -> Path | None:
 def fetch_peeringdb(dry=False) -> Path | None:
     """Newest PeeringDB dump from CAIDA's mirror: scrape this month's
     listing (previous month right after the 1st). Recent dumps are plain
-    .json — the loader and the dump picker both handle that."""
+    .json — the loader and the dump picker both handle that.
+
+    CAIDA publishes ONE dump per day, so if a local one already carries
+    today's date it IS the newest and we never touch the network."""
+    have = _have_today("peeringdb")
+    if have:
+        _log(f"[peeringdb] today's dump already local: {have}")
+        return have
     d = date.today()
     for _ in range(2):
         url = CAIDA_PDB.format(y=d.year, m=d.month)
@@ -147,7 +184,7 @@ def fetch_peeringdb(dry=False) -> Path | None:
         if names:
             name = max(names)
             _log(f"[peeringdb] {url}{name}")
-            return _download(url + name, DEST / name, dry)
+            return _download(url + name, dest("peeringdb") / name, dry)
         d = d.replace(day=1) - timedelta(days=1)          # previous month
     raise SystemExit("[peeringdb] no dumps found at "
                      "publicdata.caida.org/datasets/peeringdb/")
@@ -167,13 +204,14 @@ def fetch_bgp(dry=False, max_entries=0) -> Path | None:
     stamp = datetime.strptime(
         hdr["Last-Modified"], "%a, %d %b %Y %H:%M:%S %Z").date().isoformat()
     tag = "" if RIS_RRC == "rrc00" else f".{RIS_RRC}"
-    table = DEST / f"bgp_prefix_origin{tag}.{stamp}.csv.gz"
+    table = dest("bgp") / f"bgp_prefix_origin{tag}.{stamp}.csv.gz"
     have = _local(table.name)
     if have:
         _log(f"[bgp] already local: {have}")
         return have
     _log(f"[bgp] {RIS_BVIEW} (snapshot {stamp})")
-    bview = _download(RIS_BVIEW, DEST / f"bview.{RIS_RRC}.{stamp}.gz", dry)
+    bview = _download(RIS_BVIEW,
+                      dest("bgp") / f"bview.{RIS_RRC}.{stamp}.gz", dry)
     if bview is None:                                  # dry
         _log(f"    WOULD extract -> {table.name}")
         return None
@@ -275,7 +313,7 @@ def fetch_ipinfo(dry=False) -> Path | None:
     if IPINFO_URL:
         name = f"ipinfo_location.{date.today().isoformat()}.json.gz"
         _log("[ipinfo] configured URL")
-        return _download(IPINFO_URL, DEST / name, dry)
+        return _download(IPINFO_URL, dest("ipinfo") / name, dry)
     if _mirror_creds() is None:
         _log(f"[ipinfo] no DCGEO_IPINFO_URL and no mirror credentials at "
              f"{config.MIRROR_CREDS} — manual download (newest local "
@@ -287,7 +325,7 @@ def fetch_ipinfo(dry=False) -> Path | None:
         raise SystemExit(f"[ipinfo] no *.json.gz in mirror://{bucket}")
     key = max(keys)                        # names are ISO-dated -> lexicographic
     _log(f"[ipinfo] mirror://{bucket}/{key}")
-    return mirror_get(bucket, key, DEST / Path(key).name, dry)
+    return mirror_get(bucket, key, dest("ipinfo") / Path(key).name, dry)
 
 
 # RIPE Atlas probe metadata archive (Phase R: probe-disk physics). One
@@ -305,7 +343,7 @@ def fetch_probes(dry=False) -> Path | None:
             continue
         name = f"probes.{day.isoformat()}.json.bz2"
         _log(f"[probes] {url}")
-        return _download(url, DEST / name, dry)
+        return _download(url, dest("probes") / name, dry)
     raise SystemExit("[probes] no probe archive found in the last 7 days at "
                      "ftp.ripe.net/ripe/atlas/probes/archive/")
 

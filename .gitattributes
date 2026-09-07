@@ -1,0 +1,6 @@
+# Reference data is published upstream content, not source we edit: keep it
+# BYTE IDENTICAL on every checkout. Without this, core.autocrlf rewrites the
+# line endings on clone, so a fresh checkout's files no longer hash to the
+# sha256 that data/reference/MANIFEST.json records for their source — the
+# one thing that manifest exists to make checkable.
+data/** -text

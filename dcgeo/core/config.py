@@ -39,6 +39,19 @@ TRUTH_DB = Path(os.environ.get("DCGEO_TRUTH", DATA / "truth.db"))
 
 # ---------------------------------------------------------------------------
 # Where dcgeo READS: the input dumps (never modified)
+#
+# Two kinds of input, and the difference is the whole point of this section:
+#
+#   REFERENCE  static, published, small, TRACKED in git under repo data/ —
+#              airports.dat, cities15000.txt, unlocode.csv, reference/*.csv
+#              with its MANIFEST (url + sha256 + date per source). These do
+#              not carry an epoch: a rebuild is a new release, not a new day.
+#   SNAPSHOTS  dated observations of a living system — PeeringDB, RIS bview,
+#              Atlas traceroutes, probe archives, IPinfo. Big, gitignored,
+#              one subfolder per source under DUMPS, and the DATE IN THE NAME
+#              is what "newest" means (ingest/dumps.py). NEVER hardcode one:
+#              a dated literal here silently pins the whole engine to an old
+#              epoch. Pass a path, or let discovery pick.
 # ---------------------------------------------------------------------------
 _DL = Path.home() / "Downloads"
 
@@ -46,13 +59,22 @@ _DL = Path.home() / "Downloads"
 # DATA above (dcgeo/data/), which is scratch state dcgeo WRITES.
 REFDATA = ROOT / "data"
 
-PEERINGDB = Path(os.environ.get(
-    "DCGEO_PEERINGDB", _DL / "peeringdb_2_dump_2026_06_08.json.bz2"))
+# The snapshot root: one subfolder per source, so 20 GB of dumps stays
+# readable and a source can be pruned on its own.
+#     dumps/atlas/      traceroute-<date>T<hh>.bz2      (RIPE Atlas)
+#     dumps/peeringdb/  peeringdb_2_dump_<date>.json    (CAIDA mirror)
+#     dumps/bgp/        bgp_prefix_origin.<date>.csv.gz + bview.<rrc>.<date>.gz
+#     dumps/probes/     probes.<date>.json.bz2          (Atlas probe archive)
+#     dumps/ipinfo/     ipinfo_location.<date>.json.gz  (comparator only)
+#     dumps/caida/      caida-cycle-<date>/*.warts.gz   (Ark team-probing)
+DUMPS = Path(os.environ.get("DCGEO_DUMPS", DATA / "dumps"))
+
 AIRPORTS = Path(os.environ.get("DCGEO_AIRPORTS", REFDATA / "airports.dat"))
-ATLAS_DUMP = Path(os.environ.get(
-    "DCGEO_ATLAS", _DL / "traceroute-2026-06-07T2300.bz2"))
-IPINFO_DUMP = Path(os.environ.get(
-    "DCGEO_IPINFO", _DL / "ipinfo_location.2026-05-20.json.gz"))
+
+# Snapshot OVERRIDES. Unset by default ON PURPOSE — see the note above; with
+# no override every caller takes the newest local dump of that kind.
+PEERINGDB = (Path(os.environ["DCGEO_PEERINGDB"])
+             if os.environ.get("DCGEO_PEERINGDB") else None)
 
 # the IPinfo snapshot mirror (ipinfo-full daily snapshots, ripe-atlas
 # HOURLY traceroute dumps, peeringdb back to 2010). Credentials are the
@@ -62,11 +84,12 @@ MIRROR_CREDS = Path(os.environ.get(
 MIRROR_IPINFO_BUCKET = os.environ.get("DCGEO_MIRROR_IPINFO", "ipinfo-full")
 MIRROR_ATLAS_BUCKET = os.environ.get("DCGEO_MIRROR_ATLAS", "ripe-atlas")
 
-# Directories scanned when you don't pass a dump path (the interactive picker
-# in ingest/dumps.py). Separate several dirs with the OS path separator (";"
-# on Windows, ":" on Linux).
+# Directories scanned when you don't pass a dump path (the picker in
+# ingest/dumps.py). Each is searched RECURSIVELY, so DUMPS' per-source
+# subfolders are found and a flat folder (Downloads) still works. Separate
+# several dirs with the OS path separator (";" on Windows, ":" on Linux).
 DUMP_DIRS = [Path(p) for p in os.environ.get(
-    "DCGEO_DUMP_DIRS", os.pathsep.join(str(p) for p in (_DL, DATA / "dumps"))
+    "DCGEO_DUMP_DIRS", os.pathsep.join(str(p) for p in (_DL, DUMPS))
 ).split(os.pathsep) if p]
 
 # BGP prefix -> origin-ASN table, extracted from a RIS latest-bview.gz by
@@ -88,10 +111,11 @@ BGP_EXCLUDE_ASNS = frozenset(
         "16509,14618,8075,15169,396982"          # AWS, AWS, Azure, Google, GCP
     ).split(",") if a.strip())
 
-# RIPE Atlas probe coordinates. One static file from the same ecosystem as
-# the dumps (`fetch probes` downloads the daily archive). Probes are
-# REQUIRED: no path disk, no lock.
-PROBES = Path(os.environ.get("DCGEO_PROBES", DATA / "dumps" / "probes.json.bz2"))
+# RIPE Atlas probe coordinates: a DATED archive like the rest (`fetch probes`
+# downloads dumps/probes/probes.<date>.json.bz2). Probes are REQUIRED — no
+# path disk, no lock — but the file is discovered, not named here.
+PROBES = (Path(os.environ["DCGEO_PROBES"])
+          if os.environ.get("DCGEO_PROBES") else None)
 
 # ---------------------------------------------------------------------------
 # Physics + gating constants — every one measured, see the cited doc.
@@ -100,9 +124,6 @@ KM_PER_MS = float(os.environ.get("DCGEO_KM_PER_MS", "100"))  # light in fiber, r
 # from_neighbor operating point (PATH_STRUCTURE_FINDINGS.md: <=1 ms ->
 # 60.4% within 40 km, median 7 km; accuracy FALLS with looser budgets)
 NEIGHBOR_DELTA_MS = float(os.environ.get("DCGEO_NEIGHBOR_DELTA", "1.0"))
-# pairs seen >= this often gate on the edge table's delta MEDIAN instead of
-# a single-trace delta (min-deltas fluke small)
-NEIGHBOR_EDGE_MIN_N = int(os.environ.get("DCGEO_NEIGHBOR_EDGE_N", "5"))
 # probe-disk soundness slack (PIPELINE_AUDIT §1: raw validity 93.9%,
 # violations concentrated in anycast; slack absorbs coordinate fuzz)
 DISK_SLACK_KM = float(os.environ.get("DCGEO_DISK_SLACK_KM", "30"))
@@ -199,11 +220,14 @@ METRO_MIN_RANK = float(os.environ.get("DCGEO_METRO_MIN_RANK", "0.05"))
 # fix for one of them.
 ALPHA3_COUNTRY = os.environ.get("DCGEO_ALPHA3_COUNTRY", "0") == "1"
 
-# Optional extra gazetteer sources (only loaded if the file exists). Get them:
+# Optional extra gazetteer sources — STATIC reference, so they live in repo
+# data/ beside airports.dat and reference/, not in the scratch dir. Absent,
+# dns_city loses its long tail and dns_locode goes silent; `fetch gazetteer`
+# downloads both. Sources:
 #   GeoNames  : https://download.geonames.org/export/dump/cities15000.zip (unzip the .txt)
 #   UN/LOCODE : https://unece.org/trade/cefact/unlocode-code-list-country-and-territory
-GEONAMES = Path(os.environ.get("DCGEO_GEONAMES", DATA / "cities15000.txt"))
-LOCODE = Path(os.environ.get("DCGEO_LOCODE", DATA / "unlocode.csv"))
+GEONAMES = Path(os.environ.get("DCGEO_GEONAMES", REFDATA / "cities15000.txt"))
+LOCODE = Path(os.environ.get("DCGEO_LOCODE", REFDATA / "unlocode.csv"))
 GEONAMES_MIN_POP = int(os.environ.get("DCGEO_GEONAMES_MIN_POP", "50000"))
 # Index every airport code (not only the ones whose city hosts a datacenter).
 # More matches, but 3-letter codes collide a lot, so it's off by default.
