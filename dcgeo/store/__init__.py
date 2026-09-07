@@ -1,7 +1,7 @@
 """store/ — WHAT DCGEO REMEMBERS between runs.
 
-One SQLite file per world (data/dcgeo.db for the flywheel, data/indrun_*.db
-per independent run) holds the corpus, the references, the adjacency
+One SQLite file per world (data/dcgeo.db for the flywheel,
+data/runs/<run>/<run>.db per independent run) holds the corpus, the references, the adjacency
 store, the lock ledger, the dialects and the decision tables. Open it with
 `store.db.connect()`; the schema (schema.sql) is applied on every connect
 and is safe to re-apply. The comparator (IPinfo epochs) lives in a

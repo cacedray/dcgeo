@@ -7,7 +7,7 @@ still knowledge this repo earned, and throwing it away would re-admit the
 "fab" -> Farnborough class of systematic wrongs. So the list ships frozen.
 
 Provenance: extracted 2026-08-23 from the frozen v1 brain
-dcgeo/data/indrun_20260817-122946.db (mined by learn/poison.py against
+dcgeo/data/runs/indrun_20260817-122946/ (mined by learn/poison.py against
 epoch 2026-07-23; gate: wrong-rate >= 0.8 on n >= 30 anchored
 co-hostnames). 97 tokens. Loaded into each v2 state DB's token_block table,
 which the shared microscope (dcgeo/hostname/places.py) already enforces.

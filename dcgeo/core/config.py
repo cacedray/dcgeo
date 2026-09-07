@@ -23,6 +23,14 @@ DATA = Path(os.environ.get("DCGEO_DATA", PKG / "data"))
 DATA.mkdir(parents=True, exist_ok=True)
 DB_PATH = Path(os.environ.get("DCGEO_DB", DATA / "dcgeo.db"))
 
+# One folder per RUN, named after the run, holding everything SQLite spreads
+# across several files: <run>.db, its -wal/-shm, and the sibling comparator
+# <run>.truth.db. A run is then one thing to keep, copy or delete — 15 runs
+# loose in data/ was 38 files whose grouping you had to reconstruct by eye.
+# The flywheel DB (DB_PATH) is deliberately NOT in here: it is the one piece
+# of state that outlives every run.
+RUNS = Path(os.environ.get("DCGEO_RUNS", DATA / "runs"))
+
 OUT = Path(os.environ.get("DCGEO_OUT", PKG / "out"))
 REPORTS = OUT / "reports"                   # human-readable run reports
 CACHE = OUT / "cache"                       # reverse-DNS resolution caches

@@ -8,8 +8,10 @@ locks alone. Reverse-DNS runs live by default — zero prior state includes
 the resolution (--use-cache reuses a v1/v2 cache file and is stamped as an
 engineering shortcut, like --truth-db).
 
-The fresh DB is kept (data/v2indrun_<stamp>.db) so the run's world stays
-queryable:  python -m dcgeo --db <file> decisions|find|stats|dialects ...
+The fresh DB is kept (data/runs/indrun_<stamp>/indrun_<stamp>.db) so the
+run's world stays queryable — the folder also collects the -wal/-shm and the
+sibling .truth.db, so one run is one directory:
+    python -m dcgeo --db <file> decisions|find|stats|dialects ...
 """
 from __future__ import annotations
 
@@ -53,7 +55,9 @@ def run(args) -> None:
         raise SystemExit("indrun: no probe archive found — locks REQUIRE "
                          "path disks (dcgeo fetch probes)")
 
-    db_path = Path(args.db) if args.db else config.DATA / f"indrun_{stamp}.db"
+    name = f"indrun_{stamp}"
+    db_path = (Path(args.db) if args.db
+               else config.RUNS / name / f"{name}.db")
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = dbm.connect(db_path)
     if not store.is_fresh(conn):

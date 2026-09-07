@@ -16,8 +16,8 @@ from there and from the archived reports. Nothing of it is in this tree.
 python -m dcgeo info                     # what's configured, what's reachable
 python -m dcgeo fetch                    # newest dumps + probe coords + gazetteer files
 python -m dcgeo indrun                   # fresh world: dump -> locks -> dialects -> compare -> decision table
-python -m dcgeo --db dcgeo/data/indrun_<stamp>.db decisions     # the funnel as group-bys
-python -m dcgeo --db dcgeo/data/indrun_<stamp>.db find 80.81.192.10
+python -m dcgeo --db dcgeo/data/runs/indrun_<stamp>/indrun_<stamp>.db decisions
+python -m dcgeo --db dcgeo/data/runs/indrun_<stamp>/indrun_<stamp>.db find 80.81.192.10
 python -m dcgeo traceroute 1.1.1.1       # live trace from the house vantage
 ```
 
@@ -59,7 +59,7 @@ Two protocols share the engine:
 
 | mode | DB | dialects | meaning |
 |---|---|---|---|
-| `indrun` | fresh file (`data/indrun_<stamp>.db`), refuses prior state | start **empty** | "what does one dump teach from nothing?" — the fair paper number |
+| `indrun` | fresh folder (`data/runs/indrun_<stamp>/`), refuses prior state | start **empty** | "what does one dump teach from nothing?" — the fair paper number |
 | `run` | the flywheel DB (`data/dcgeo.db`, or `--db`) | **load + apply** in pass 1; gen-0 locks extend the ledger; the table is re-derived from the pooled ledger | the flywheel across dumps |
 | `traceroute` / `find` | same DB | stored dialects apply | the house is a **G=1 probe** at `DCGEO_VANTAGE_LAT/LON` (default Kassel); every live hop gets a house disk; locks land in the ledger |
 
