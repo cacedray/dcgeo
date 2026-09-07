@@ -28,7 +28,9 @@ THE PIPELINE (pipeline/run.py):
 THE MAP — where things happen:
 
     core/       config.py: every path and tunable, env-overridable;
-                candidate.py: the one data shape all signals emit
+                candidate.py: the one data shape all signals emit;
+                reference.py: the published place tables (countries,
+                ISO 3166-2 subdivisions, IATA city codes, CLLI)
     interface/  cli.py: every command; api.py: optional HTTP wrapper
     store/      db.py + schema.sql (state), graph.py (the adjacency store
                 + live merge), ledger.py (locks, references),
@@ -53,4 +55,4 @@ Then:        python -m dcgeo --help      (every command)
 Docs:        README.md · DECISION_TABLE.md
 """
 
-__version__ = "2.0.0"
+__version__ = "2.0.1"

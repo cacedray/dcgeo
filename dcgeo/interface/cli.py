@@ -3,7 +3,7 @@
 This file only PARSES arguments and dispatches; the work lives in the
 package the command belongs to:
 
-    setting up     info · init · fetch · dumps
+    setting up     info · init · fetch · dumps · reference
     running        indrun (fresh world) · run (flywheel on an existing DB)
     asking         find · explain · traceroute · operator · dialects ·
                    stats · decisions
@@ -124,6 +124,45 @@ def cmd_decisions(args) -> None:
         print(json.dumps(s, indent=2, ensure_ascii=False))
     else:
         print(decision.render_summary(s))
+
+
+def cmd_reference(args) -> None:
+    """The reference tables: what is pinned, or rebuild them from source."""
+    from ..core import reference as ref
+    from ..ingest import reference as refbuild
+    if args.refresh or args.dry:
+        refbuild.refresh(dry=args.dry, force=args.force)
+        if args.dry:
+            return
+    man = ref.manifest()
+    if not man:
+        raise SystemExit("no reference tables yet — run "
+                         "`python -m dcgeo reference --refresh`")
+    if args.json:
+        print(json.dumps(man, indent=2, ensure_ascii=False))
+        return
+    from ..report import text as t
+    print(t.title("dcgeo REFERENCE TABLES"))
+    print(t.kv("built", man.get("built", "?")))
+    print(t.kv("directory", ref.REFERENCE))
+    print(t.section("SOURCES (downloaded, hashed, never hand-edited)"))
+    for name, s_ in man.get("sources", {}).items():
+        print(t.kv(name, s_["gives"]))
+        print(t.kv("", s_["url"], width=22))
+        print(t.kv("", f"{s_['license']} · "
+                       f"{(s_['bytes'] or 0) >> 20} MB · "
+                       f"sha256 {(s_['sha256'] or '')[:16]}… · "
+                       f"{s_['downloaded']}", width=22))
+    print(t.section("DERIVED TABLES"))
+    for name, st in man.get("tables", {}).items():
+        print(t.kv(name, " · ".join(f"{k} {v:,}" for k, v in st.items())))
+    print(t.section("POLICY"))
+    for k, v in man.get("policy", {}).items():
+        print(t.kv(k, v))
+    missing = ref.missing()
+    if missing:
+        print(t.kv("MISSING", ", ".join(missing)))
+    print(t.rule())
 
 
 def cmd_serve(args) -> None:
@@ -273,6 +312,17 @@ def main(argv=None) -> None:
     dc.add_argument("--json", action="store_true",
                     help="summary as JSON instead of text")
 
+    rf = sub.add_parser("reference", help="the reference place tables: "
+                                          "sources, hashes, row counts; "
+                                          "--refresh rebuilds from source")
+    rf.add_argument("--refresh", action="store_true",
+                    help="download the sources and re-derive the tables")
+    rf.add_argument("--force", action="store_true",
+                    help="re-download even when the raw file is present")
+    rf.add_argument("--dry", action="store_true",
+                    help="show what would be downloaded, download nothing")
+    rf.add_argument("--json", action="store_true")
+
     sp = sub.add_parser("serve", help="run the HTTP API")
     sp.add_argument("--host", default="0.0.0.0")
     sp.add_argument("--port", type=int, default=8080)
@@ -295,7 +345,7 @@ def main(argv=None) -> None:
          "fetch": cmd_fetch, "explain": cmd_explain,
          "operator": cmd_operator, "dialects": cmd_dialects,
          "stats": cmd_stats, "decisions": cmd_decisions,
-         "serve": cmd_serve}[args.cmd](args)
+         "reference": cmd_reference, "serve": cmd_serve}[args.cmd](args)
 
 
 if __name__ == "__main__":

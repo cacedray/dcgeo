@@ -1,0 +1,253 @@
+iso2,iso3,name,capital,continent,lat,lon
+AD,AND,Andorra,Andorra la Vella,EU,42.55000,1.58333
+AE,ARE,United Arab Emirates,Abu Dhabi,AS,23.75000,54.50000
+AF,AFG,Afghanistan,Kabul,AS,33.00000,66.00000
+AG,ATG,Antigua and Barbuda,St. John's,NA,17.05000,-61.80000
+AI,AIA,Anguilla,The Valley,NA,,
+AL,ALB,Albania,Tirana,EU,41.00000,20.00000
+AM,ARM,Armenia,Yerevan,AS,40.25000,45.00000
+AN,ANT,Netherlands Antilles,Willemstad,NA,,
+AO,AGO,Angola,Luanda,AF,-12.50000,18.50000
+AQ,ATA,Antarctica,,AN,,
+AR,ARG,Argentina,Buenos Aires,SA,-34.00000,-64.00000
+AS,ASM,American Samoa,Pago Pago,OC,,
+AT,AUT,Austria,Vienna,EU,47.33333,13.33333
+AU,AUS,Australia,Canberra,OC,-25.00000,135.00000
+AW,ABW,Aruba,Oranjestad,NA,,
+AX,ALA,Aland Islands,Mariehamn,EU,,
+AZ,AZE,Azerbaijan,Baku,AS,40.50000,47.50000
+BA,BIH,Bosnia and Herzegovina,Sarajevo,EU,44.25000,17.83333
+BB,BRB,Barbados,Bridgetown,NA,13.16453,-59.55165
+BD,BGD,Bangladesh,Dhaka,AS,24.00000,90.00000
+BE,BEL,Belgium,Brussels,EU,50.75000,4.50000
+BF,BFA,Burkina Faso,Ouagadougou,AF,12.50000,-1.66667
+BG,BGR,Bulgaria,Sofia,EU,42.66667,25.25000
+BH,BHR,Bahrain,Manama,AS,26.03333,50.55000
+BI,BDI,Burundi,Gitega,AF,-3.35000,29.88333
+BJ,BEN,Benin,Porto-Novo,AF,9.50000,2.25000
+BL,BLM,Saint Barthelemy,Gustavia,NA,,
+BM,BMU,Bermuda,Hamilton,NA,,
+BN,BRN,Brunei,Bandar Seri Begawan,AS,4.50000,114.66667
+BO,BOL,Bolivia,Sucre,SA,-17.00000,-65.00000
+BQ,BES,"Bonaire, Saint Eustatius and Saba ",,NA,,
+BR,BRA,Brazil,Brasilia,SA,-10.00000,-55.00000
+BS,BHS,Bahamas,Nassau,NA,25.04082,-77.37122
+BT,BTN,Bhutan,Thimphu,AS,27.50000,90.50000
+BV,BVT,Bouvet Island,,AN,,
+BW,BWA,Botswana,Gaborone,AF,-22.00000,24.00000
+BY,BLR,Belarus,Minsk,EU,53.00000,28.00000
+BZ,BLZ,Belize,Belmopan,NA,17.25000,-88.75000
+CA,CAN,Canada,Ottawa,NA,60.10867,-113.64258
+CC,CCK,Cocos Islands,West Island,AS,,
+CD,COD,Democratic Republic of the Congo,Kinshasa,AF,-2.50000,23.50000
+CF,CAF,Central African Republic,Bangui,AF,7.00000,21.00000
+CG,COG,Republic of the Congo,Brazzaville,AF,-1.00000,15.50000
+CH,CHE,Switzerland,Bern,EU,47.00016,8.01427
+CI,CIV,Ivory Coast,Yamoussoukro,AF,8.00000,-5.50000
+CK,COK,Cook Islands,Avarua,OC,,
+CL,CHL,Chile,Santiago,SA,-30.00000,-71.00000
+CM,CMR,Cameroon,Yaounde,AF,6.00000,12.50000
+CN,CHN,China,Beijing,AS,35.00000,105.00000
+CO,COL,Colombia,Bogota,SA,4.00000,-73.25000
+CR,CRI,Costa Rica,San Jose,NA,10.00000,-84.00000
+CS,SCG,Serbia and Montenegro,Belgrade,EU,,
+CU,CUB,Cuba,Havana,NA,22.00000,-79.50000
+CV,CPV,Cabo Verde,Praia,AF,16.00000,-24.00000
+CW,CUW,Curacao, Willemstad,NA,,
+CX,CXR,Christmas Island,Flying Fish Cove,OC,,
+CY,CYP,Cyprus,Nicosia,EU,35.00000,33.00000
+CZ,CZE,Czechia,Prague,EU,49.75000,15.00000
+DE,DEU,Germany,Berlin,EU,51.50000,10.50000
+DJ,DJI,Djibouti,Djibouti,AF,11.83333,42.50000
+DK,DNK,Denmark,Copenhagen,EU,56.00000,10.00000
+DM,DMA,Dominica,Roseau,NA,15.50000,-61.33333
+DO,DOM,Dominican Republic,Santo Domingo,NA,19.00000,-70.66667
+DZ,DZA,Algeria,Algiers,AF,28.00000,3.00000
+EC,ECU,Ecuador,Quito,SA,-1.25000,-78.25000
+EE,EST,Estonia,Tallinn,EU,59.00000,26.00000
+EG,EGY,Egypt,Cairo,AF,27.00000,30.00000
+EH,ESH,Western Sahara,El-Aaiun,AF,,
+ER,ERI,Eritrea,Asmara,AF,15.00000,39.00000
+ES,ESP,Spain,Madrid,EU,40.00000,-4.00000
+ET,ETH,Ethiopia,Addis Ababa,AF,9.00000,39.50000
+FI,FIN,Finland,Helsinki,EU,64.00000,26.00000
+FJ,FJI,Fiji,Suva,OC,-18.00000,178.00000
+FK,FLK,Falkland Islands,Stanley,SA,,
+FM,FSM,Micronesia,Palikir,OC,,
+FO,FRO,Faroe Islands,Torshavn,EU,,
+FR,FRA,France,Paris,EU,46.00000,2.00000
+GA,GAB,Gabon,Libreville,AF,-1.00000,11.75000
+GB,GBR,United Kingdom,London,EU,54.75844,-2.69531
+GD,GRD,Grenada,St. George's,NA,12.11667,-61.66667
+GE,GEO,Georgia,Tbilisi,AS,41.99998,43.49990
+GF,GUF,French Guiana,Cayenne,SA,,
+GG,GGY,Guernsey,St Peter Port,EU,,
+GH,GHA,Ghana,Accra,AF,8.10000,-1.20000
+GI,GIB,Gibraltar,Gibraltar,EU,,
+GL,GRL,Greenland,Nuuk,NA,,
+GM,GMB,Gambia,Banjul,AF,13.50000,-15.50000
+GN,GIN,Guinea,Conakry,AF,10.83333,-10.66667
+GP,GLP,Guadeloupe,Basse-Terre,NA,,
+GQ,GNQ,Equatorial Guinea,Ciudad de la Paz,AF,1.70000,10.50000
+GR,GRC,Greece,Athens,EU,39.00000,22.00000
+GS,SGS,South Georgia and the South Sandwich Islands,Grytviken,AN,,
+GT,GTM,Guatemala,Guatemala City,NA,15.50000,-90.25000
+GU,GUM,Guam,Hagatna,OC,,
+GW,GNB,Guinea-Bissau,Bissau,AF,12.00000,-15.00000
+GY,GUY,Guyana,Georgetown,SA,5.00000,-59.00000
+HK,HKG,Hong Kong,Hong Kong,AS,,
+HM,HMD,Heard Island and McDonald Islands,,AN,,
+HN,HND,Honduras,Tegucigalpa,NA,15.00000,-86.50000
+HR,HRV,Croatia,Zagreb,EU,45.16667,15.50000
+HT,HTI,Haiti,Port-au-Prince,NA,19.07582,-72.29616
+HU,HUN,Hungary,Budapest,EU,47.00000,20.00000
+ID,IDN,Indonesia,Jakarta,AS,-5.00000,120.00000
+IE,IRL,Ireland,Dublin,EU,53.00000,-8.00000
+IL,ISR,Israel,Jerusalem,AS,31.50000,34.75000
+IM,IMN,Isle of Man,Douglas,EU,,
+IN,IND,India,New Delhi,AS,22.00000,79.00000
+IO,IOT,British Indian Ocean Territory,Diego Garcia,AS,,
+IQ,IRQ,Iraq,Baghdad,AS,33.00000,44.00000
+IR,IRN,Iran,Tehran,AS,32.00000,53.00000
+IS,ISL,Iceland,Reykjavik,EU,65.00000,-18.00000
+IT,ITA,Italy,Rome,EU,42.83333,12.83333
+JE,JEY,Jersey,Saint Helier,EU,,
+JM,JAM,Jamaica,Kingston,NA,18.16667,-77.25000
+JO,JOR,Jordan,Amman,AS,31.00000,36.00000
+JP,JPN,Japan,Tokyo,AS,35.68536,139.75309
+KE,KEN,Kenya,Nairobi,AF,1.00000,38.00000
+KG,KGZ,Kyrgyzstan,Bishkek,AS,41.50000,75.00000
+KH,KHM,Cambodia,Phnom Penh,AS,13.00000,105.00000
+KI,KIR,Kiribati,Tarawa,OC,1.42100,172.98400
+KM,COM,Comoros,Moroni,AF,-12.23333,44.44553
+KN,KNA,Saint Kitts and Nevis,Basseterre,NA,17.33333,-62.75000
+KP,PRK,North Korea,Pyongyang,AS,40.00000,127.00000
+KR,KOR,South Korea,Seoul,AS,36.50000,127.75000
+KW,KWT,Kuwait,Kuwait City,AS,29.50000,47.75000
+KY,CYM,Cayman Islands,George Town,NA,,
+KZ,KAZ,Kazakhstan,Nur-Sultan,AS,48.00000,68.00000
+LA,LAO,Laos,Vientiane,AS,18.00000,105.00000
+LB,LBN,Lebanon,Beirut,AS,33.83333,35.83333
+LC,LCA,Saint Lucia,Castries,NA,13.88333,-60.96667
+LI,LIE,Liechtenstein,Vaduz,EU,47.16667,9.53333
+LK,LKA,Sri Lanka,Colombo,AS,7.75000,80.75000
+LR,LBR,Liberia,Monrovia,AF,6.50000,-9.50000
+LS,LSO,Lesotho,Maseru,AF,-29.50000,28.25000
+LT,LTU,Lithuania,Vilnius,EU,55.41667,24.00000
+LU,LUX,Luxembourg,Luxembourg,EU,49.75000,6.16667
+LV,LVA,Latvia,Riga,EU,57.00000,25.00000
+LY,LBY,Libya,Tripoli,AF,28.00000,17.00000
+MA,MAR,Morocco,Rabat,AF,28.50000,-10.00000
+MC,MCO,Monaco,Monaco,EU,43.73141,7.41903
+MD,MDA,Moldova,Chisinau,EU,47.25000,28.58333
+ME,MNE,Montenegro,Podgorica,EU,42.75000,19.25000
+MF,MAF,Saint Martin,Marigot,NA,,
+MG,MDG,Madagascar,Antananarivo,AF,-20.00000,47.00000
+MH,MHL,Marshall Islands,Majuro,OC,,
+MK,MKD,North Macedonia,Skopje,EU,41.66667,21.75000
+ML,MLI,Mali,Bamako,AF,18.00000,-2.00000
+MM,MMR,Myanmar,Nay Pyi Taw,AS,21.00000,96.00000
+MN,MNG,Mongolia,Ulaanbaatar,AS,46.00000,105.00000
+MO,MAC,Macao,Macao,AS,,
+MP,MNP,Northern Mariana Islands,Saipan,OC,,
+MQ,MTQ,Martinique,Fort-de-France,NA,,
+MR,MRT,Mauritania,Nouakchott,AF,20.25000,-10.50000
+MS,MSR,Montserrat,Plymouth,NA,,
+MT,MLT,Malta,Valletta,EU,35.91667,14.43333
+MU,MUS,Mauritius,Port Louis,AF,-20.30000,57.58333
+MV,MDV,Maldives,Male,AS,3.20000,73.00000
+MW,MWI,Malawi,Lilongwe,AF,-13.50000,34.00000
+MX,MEX,Mexico,Mexico City,NA,23.00000,-102.00000
+MY,MYS,Malaysia,Kuala Lumpur,AS,2.50000,112.50000
+MZ,MOZ,Mozambique,Maputo,AF,-18.25000,35.00000
+NA,NAM,Namibia,Windhoek,AF,-22.00000,17.00000
+NC,NCL,New Caledonia,Noumea,OC,,
+NE,NER,Niger,Niamey,AF,18.00000,9.00000
+NF,NFK,Norfolk Island,Kingston,OC,,
+NG,NGA,Nigeria,Abuja,AF,10.00000,8.00000
+NI,NIC,Nicaragua,Managua,NA,13.00000,-85.00000
+NL,NLD,The Netherlands,Amsterdam,EU,52.25000,5.75000
+NO,NOR,Norway,Oslo,EU,62.00000,10.00000
+NP,NPL,Nepal,Kathmandu,AS,28.00000,84.00000
+NR,NRU,Nauru,Yaren,OC,-0.51700,166.93300
+NU,NIU,Niue,Alofi,OC,,
+NZ,NZL,New Zealand,Wellington,OC,-42.00000,174.00000
+OM,OMN,Oman,Muscat,AS,21.00000,57.00000
+PA,PAN,Panama,Panama City,NA,9.00000,-80.00000
+PE,PER,Peru,Lima,SA,-10.00000,-75.25000
+PF,PYF,French Polynesia,Papeete,OC,,
+PG,PNG,Papua New Guinea,Port Moresby,OC,-6.00000,147.00000
+PH,PHL,Philippines,Manila,AS,13.40882,122.56155
+PK,PAK,Pakistan,Islamabad,AS,30.00000,70.00000
+PL,POL,Poland,Warsaw,EU,52.00000,20.00000
+PM,SPM,Saint Pierre and Miquelon,Saint-Pierre,NA,,
+PN,PCN,Pitcairn,Adamstown,OC,,
+PR,PRI,Puerto Rico,San Juan,NA,,
+PS,PSE,Palestinian Territory,East Jerusalem,AS,,
+PT,PRT,Portugal,Lisbon,EU,39.69450,-8.13057
+PW,PLW,Palau,Melekeok,OC,,
+PY,PRY,Paraguay,Asuncion,SA,-23.33333,-58.00000
+QA,QAT,Qatar,Doha,AS,25.50000,51.25000
+RE,REU,Reunion,Saint-Denis,AF,,
+RO,ROU,Romania,Bucharest,EU,46.00000,25.00000
+RS,SRB,Serbia,Belgrade,EU,44.81892,20.45998
+RU,RUS,Russia,Moscow,EU,60.00000,100.00000
+RW,RWA,Rwanda,Kigali,AF,-2.00000,30.00000
+SA,SAU,Saudi Arabia,Riyadh,AS,25.00000,45.00000
+SB,SLB,Solomon Islands,Honiara,OC,-8.00000,159.00000
+SC,SYC,Seychelles,Victoria,AF,-4.58333,55.66667
+SD,SDN,Sudan,Khartoum,AF,16.00000,30.00000
+SE,SWE,Sweden,Stockholm,EU,62.00000,15.00000
+SG,SGP,Singapore,Singapore,AS,1.36667,103.80000
+SH,SHN,Saint Helena,Jamestown,AF,,
+SI,SVN,Slovenia,Ljubljana,EU,46.08333,15.00000
+SJ,SJM,Svalbard and Jan Mayen,Longyearbyen,EU,,
+SK,SVK,Slovakia,Bratislava,EU,48.66667,19.50000
+SL,SLE,Sierra Leone,Freetown,AF,8.50000,-11.50000
+SM,SMR,San Marino,San Marino,EU,43.93670,12.44630
+SN,SEN,Senegal,Dakar,AF,14.50000,-14.25000
+SO,SOM,Somalia,Mogadishu,AF,6.00000,48.00000
+SR,SUR,Suriname,Paramaribo,SA,4.00000,-56.00000
+SS,SSD,South Sudan,Juba,AF,7.50000,30.00000
+ST,STP,Sao Tome and Principe,Sao Tome,AF,1.00000,7.00000
+SV,SLV,El Salvador,San Salvador,NA,13.83333,-88.91667
+SX,SXM,Sint Maarten,Philipsburg,NA,,
+SY,SYR,Syria,Damascus,AS,35.00000,38.00000
+SZ,SWZ,Eswatini,Mbabane,AF,-26.50000,31.50000
+TC,TCA,Turks and Caicos Islands,Cockburn Town,NA,,
+TD,TCD,Chad,N'Djamena,AF,15.00000,19.00000
+TF,ATF,French Southern Territories,Port-aux-Francais,AN,,
+TG,TGO,Togo,Lome,AF,8.66667,1.08333
+TH,THA,Thailand,Bangkok,AS,15.50000,101.00000
+TJ,TJK,Tajikistan,Dushanbe,AS,39.00000,71.00000
+TK,TKL,Tokelau,,OC,,
+TL,TLS,Timor Leste,Dili,OC,-8.83333,125.75000
+TM,TKM,Turkmenistan,Ashgabat,AS,39.75000,59.66667
+TN,TUN,Tunisia,Tunis,AF,34.00000,9.00000
+TO,TON,Tonga,Nuku'alofa,OC,-20.00000,-175.00000
+TR,TUR,Turkey,Ankara,AS,39.00000,35.00000
+TT,TTO,Trinidad and Tobago,Port of Spain,NA,11.00000,-61.00000
+TV,TUV,Tuvalu,Funafuti,OC,-8.51719,179.14478
+TW,TWN,Taiwan,Taipei,AS,24.00000,121.00000
+TZ,TZA,Tanzania,Dodoma,AF,-6.00000,35.00000
+UA,UKR,Ukraine,Kyiv,EU,49.00000,32.00000
+UG,UGA,Uganda,Kampala,AF,1.25000,32.50000
+UM,UMI,United States Minor Outlying Islands,,OC,,
+US,USA,United States,Washington,NA,39.76000,-98.50000
+UY,URY,Uruguay,Montevideo,SA,-33.00000,-56.00000
+UZ,UZB,Uzbekistan,Tashkent,AS,41.66667,63.83333
+VA,VAT,Vatican,Vatican City,EU,41.90225,12.45330
+VC,VCT,Saint Vincent and the Grenadines,Kingstown,NA,13.08333,-61.20000
+VE,VEN,Venezuela,Caracas,SA,8.00000,-66.00000
+VG,VGB,British Virgin Islands,Road Town,NA,,
+VI,VIR,U.S. Virgin Islands,Charlotte Amalie,NA,,
+VN,VNM,Vietnam,Hanoi,AS,16.16667,107.83333
+VU,VUT,Vanuatu,Port Vila,OC,-16.33330,167.50000
+WF,WLF,Wallis and Futuna,Mata Utu,OC,,
+WS,WSM,Samoa,Apia,OC,-13.80000,-172.13333
+XK,XKX,Kosovo,Pristina,EU,42.58333,20.91667
+YE,YEM,Yemen,Sanaa,AS,15.50000,47.50000
+YT,MYT,Mayotte,Mamoudzou,AF,,
+ZA,ZAF,South Africa,Pretoria,AF,-29.00000,24.00000
+ZM,ZMB,Zambia,Lusaka,AF,-14.33333,28.50000
+ZW,ZWE,Zimbabwe,Harare,AF,-19.00000,29.75000

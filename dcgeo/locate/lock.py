@@ -44,7 +44,7 @@ from collections import defaultdict
 
 from ..core import config
 from ..hostname import places, tokenize
-from ..hostname.decode import COUNTRY_CODES
+from ..hostname import decode
 from ..hostname.domains import registered_domain
 from ..hostname.gazetteer import city_match, norm
 from ..learn import dialect
@@ -52,9 +52,9 @@ from ..report.text import haversine_km
 from . import scoring, signals
 from .verdict import city_coords, node_disk
 
-# 2-letter codes whose network meaning towers over the country reading
-# (same list decode.py uses for the whole-label country hint)
-_NETWORK_WORDS = frozenset({"bb", "gw", "cr"})
+# the reading policy for 2-letter codes lives in decode.py; the country
+# set itself comes from the ISO 3166-1 reference table
+_NETWORK_WORDS = decode.NETWORK_WORDS
 
 
 def _log(msg):
@@ -148,8 +148,9 @@ def country_hints(hostname: str | None) -> set[str]:
     if not hostname:
         return set()
     full, _w, _l = tokenize.geo_tokens(hostname)
+    codes = decode.country_codes()
     return {t.upper() for t in full
-            if len(t) == 2 and t in COUNTRY_CODES and t not in _NETWORK_WORDS}
+            if len(t) == 2 and t in codes and t not in _NETWORK_WORDS}
 
 
 def gather(conn, ip: str | None, hostname: str | None,

@@ -87,6 +87,61 @@ generated from `decision.COLUMNS` (`python -m dcgeo decisions --doc`; a test
 fails when it is stale). The run report and the `decisions` summary are
 group-bys over this table.
 
+## Where the place data comes from
+
+No city, country or coordinate is written in code. `core/reference.py`
+reads four small tables that `ingest/reference.py` derives from published
+sources, and `data/reference/MANIFEST.json` records every source's URL,
+licence, byte size, sha256 and download date next to them:
+
+| table | rows | derived from |
+|---|---|---|
+| `countries.csv` | 252 | GeoNames `countryInfo.txt` — ISO 3166-1 alpha-2/alpha-3, name, capital, continent (CC BY 4.0) |
+| `subdivisions.csv` | 4,678 | ISO 3166-2 codes from the UN/LOCODE subdivision list, joined to GeoNames `ADM1` for coordinates and population (ODC-PDDL + CC BY 4.0) |
+| `metro_codes.csv` | 9,639 | OpenTravelData `optd_por_public.csv` — every IATA code whose location type is a CITY, with its travel page rank (CC BY-SA 3.0) |
+| `clli_cities.csv` | 29 | **the one curated table.** The CLLI city dictionary is proprietary to iconectiv and the FCC publishes switch codes, not city codes, so these rows are hand-collected from observed carrier hostnames — each verified against GeoNames and superseded per operator by mined dialects. |
+
+```powershell
+python -m dcgeo reference              # sources, hashes, row counts, policy
+python -m dcgeo reference --refresh    # re-download and re-derive
+```
+
+The raw downloads (GeoNames `allCountries.zip` is 421 MB) land in
+`dcgeo/data/reference_raw/` and are gitignored; the derived tables and the
+manifest are versioned.
+
+**The reading policy** is separate from the data and lives in
+`hostname/decode.py` + `core/config.py`, because having a code is not the
+same as being able to read it in a router name:
+
+* an **IATA city code** is read only above `DCGEO_METRO_MIN_RANK` (0.05)
+  of OpenTravelData's travel page rank. The data separates cleanly there:
+  every metro the old hand-written table listed scores ≥ 0.157, while the
+  three-letter codes that are really network vocabulary score exactly 0.0
+  — `ntt` (Niuatoputapu, Tonga), `gtt` (Georgetown), `msw` (Massawa),
+  `rcr`, `fab` (Farnborough). 446 codes are readable, up from the 16 that
+  were typed by hand, and Frankfurt, Amsterdam, Los Angeles, Atlanta and
+  Dallas are now among them.
+* a **subdivision code** must be ≥ 3 letters and must carry coordinates,
+  because 807 of the 876 three-letter ISO 3166-2 codes are also IATA codes
+  (`AF-FRA` is Farāh province). These readings ride at the
+  corroboration-only `dns_region` prior, are collision-scaled by
+  population when several countries share a code (`tas` is Tasmania and
+  Tasman), can never lock a hop alone, and must sit inside the hop's probe
+  disk like everything else.
+* **ISO 3166-1 alpha-3** codes are NOT read (`DCGEO_ALPHA3_COUNTRY=1`
+  enables them). Measured on the 2026-08-24 corpus, the reading fires on
+  9,058 hostnames and its top hits are network vocabulary: `nic` (network
+  interface card) as Nicaragua, `sdn` (software-defined network) as Sudan,
+  `gin` as Guinea.
+* a **2-letter country code** is read only as an entire dot-label, and
+  never for `bb`/`gw`/`cr`, whose network meaning towers over the country.
+* a **CLLI code** is decoded only when the 4-char head is a known city
+  element AND the 2-char tail is a real subdivision of that city's
+  country. The candidate now carries the CITY's coordinates; the old table
+  had none and substituted the state centroid, putting Boston in the
+  middle of Massachusetts.
+
 ## Commands
 
 | command | what it does |
@@ -94,6 +149,7 @@ group-bys over this table.
 | `info` | engine knobs, DB state, newest inputs, live tool checks, priors |
 | `init [--peeringdb] [--bgp]` | build the reference tables into the flywheel DB |
 | `dumps [kind]` | list every dump file dcgeo can find (newest **by name-date**) |
+| `reference [--refresh]` | the published place tables: sources, licences, hashes, row counts, reading policy |
 | `fetch [kind] [--dry]` | **download** the newest inputs (atlas, peeringdb, bgp, probes, gazetteer files; ipinfo once a token is set) |
 | `indrun [limit] [--dump …] [--probes …] [--ipinfo …] [--truth-db … --epoch …] [--use-cache]` | independent run, fresh DB |
 | `run [limit] [--fresh] …` | flywheel run on an existing DB |
@@ -156,11 +212,11 @@ Every knob in `core/config.py` is env-overridable. The engine's:
 ## Layout
 
 ```
-core/       config.py · candidate.py
+core/       config.py · candidate.py · reference.py (the place tables)
 store/      db.py · schema.sql · graph.py (adjacency + live merge) ·
             ledger.py (locks, references) · truth.py (the comparator DB)
-ingest/     dumps · fetch · atlas · ptr (zdns + cache) · probes ·
-            peeringdb · bgp · ipinfo
+ingest/     dumps · fetch · reference (derive the place tables) ·
+            atlas · ptr (zdns + cache) · probes · peeringdb · bgp · ipinfo
 hostname/   tokenize · gazetteer · decode · places · domains · parts · explain
 learn/      dialect · dialect_frozen · poison_frozen · templates
 locate/     signals · scoring · lock (the gates, the pass loop) · live
@@ -177,5 +233,6 @@ Tests: `python -m unittest tests.test_engine tests.test_core`.
 
 | version | what |
 |---|---|
+| 2.0.1 | every place constant moved out of code into `data/reference/`, derived from GeoNames, UN/LOCODE and OpenTravelData with a source manifest; the reading policy made explicit and measured |
 | 2.0.0 | one engine: the lock loop + dialects (the 2026-08 bootstrap rewrite) becomes `dcgeo`; the decision table (one row per hop IP, 89 columns); IPinfo demoted to a comparator adjudicated by physics; v1 removed (tag `v1.0-final`) |
 | 1.0.0 | the signal-frozen rewrite: context files, adjacency store, probe disks, from_neighbor, harness v2 (tag `v1.0-final`) |

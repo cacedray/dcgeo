@@ -168,6 +168,37 @@ DIALECT_MIN_ACC = float(os.environ.get("DCGEO_DIALECT_MIN_ACC", "0.7"))  # holdo
 DIALECT_MIN_HOLDOUT = int(os.environ.get("DCGEO_DIALECT_MIN_HOLDOUT", "2"))
 DIALECT_TOKEN_MIN_LEN = int(os.environ.get("DCGEO_DIALECT_TOKEN_LEN", "3"))
 
+# ---------------------------------------------------------------------------
+# Reference tables (core/reference.py, built by ingest/reference.py).
+# Derived from published sources — GeoNames, UN/LOCODE, OpenTravelData —
+# and tracked under data/reference/ with a MANIFEST recording each source's
+# URL, sha256 and download date. No place data is written in code.
+# ---------------------------------------------------------------------------
+# How long a subdivision code must be to be readable out of a hostname.
+# Two-letter ISO 3166-2 codes (AU "sa"/"wa", US "in"/"or") collide with
+# interface names and English words far too often; three-letter codes still
+# collide with IATA codes (AF-FRA is Farah province) but ride at the
+# corroboration-only dns_region weight and must survive the probe disk.
+REGION_MIN_LEN = int(os.environ.get("DCGEO_REGION_MIN_LEN", "3"))
+# An IATA CITY code is read only when OpenTravelData's travel page
+# rank clears this. The data separates cleanly at 0.05: every metro
+# the old hand-written table listed scores >= 0.157 (Frankfurt 0.71,
+# Atlanta 0.76), while the three-letter codes that are really network
+# vocabulary in router names score exactly 0.0 — NTT (Niuatoputapu,
+# Tonga), GTT (Georgetown), MSW (Massawa), RCR, FAB (Farnborough).
+METRO_MIN_RANK = float(os.environ.get("DCGEO_METRO_MIN_RANK", "0.05"))
+# Emit a country candidate for ISO 3166-1 ALPHA-3 codes ("sgp", "deu").
+# OFF, and measured: on the 2026-08-24 corpus the reading fires on 9,058
+# hostnames and the top hits are network vocabulary, not places — "nic"
+# (network interface card) read as Nicaragua 731x, "sdn" (software-defined
+# network) as Sudan 448x, "gin" as Guinea 4,143x, "col" as Colombia,
+# "mar" as Morocco. The 2-letter whole-label hint already covers the
+# honest cases, and a per-operator dialect relearns the rest. Turning this
+# on also silently drops the 18 alpha-3 codes that ARE readable city codes
+# (fra, can, ind, mex, per, phl ...), which is why it can never be the
+# fix for one of them.
+ALPHA3_COUNTRY = os.environ.get("DCGEO_ALPHA3_COUNTRY", "0") == "1"
+
 # Optional extra gazetteer sources (only loaded if the file exists). Get them:
 #   GeoNames  : https://download.geonames.org/export/dump/cities15000.zip (unzip the .txt)
 #   UN/LOCODE : https://unece.org/trade/cefact/unlocode-code-list-country-and-territory

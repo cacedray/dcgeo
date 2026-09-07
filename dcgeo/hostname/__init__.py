@@ -5,7 +5,10 @@ humans, not parsers. This package turns it back into data, step by step:
 
     tokenize.py   chop the hostname into candidate tokens (two precision tiers)
     gazetteer.py  token -> known place, via lookup tables (cities, airports, ...)
-    decode.py     token -> coded place, via patterns (CLLI, region, metro, country)
+    decode.py     token -> coded place, via the code systems (CLLI, ISO
+                  3166-2 subdivision, IATA city, ISO 3166-1 country).
+                  Carries NO place data: every code, name and coordinate
+                  comes from core/reference.py
     places.py     one token -> ALL the located candidates it could mean (glue)
     domains.py    hostname -> the operator who named it (registered domain)
     parts.py      label -> structural meaning (interface, router role, ASN, ...)

@@ -1,0 +1,68 @@
+{
+  "built": "2026-09-07T18:15:27",
+  "dcgeo": "2.0.0",
+  "note": "Derived by dcgeo/ingest/reference.py from the sources below. Do not hand-edit the CSVs; edit the builder and re-run `python -m dcgeo reference --refresh`.",
+  "sources": {
+    "geonames_countryinfo": {
+      "url": "https://download.geonames.org/export/dump/countryInfo.txt",
+      "license": "CC BY 4.0 (geonames.org)",
+      "gives": "ISO 3166-1 alpha-2/alpha-3, country name, capital, continent",
+      "file": "countryInfo.txt",
+      "bytes": 31678,
+      "sha256": "93bafc525813f22e4711ff9ed6d626343094ce48c26388dc7c49189b3d7d5512",
+      "downloaded": "2026-09-07T16:58:29"
+    },
+    "geonames_all": {
+      "url": "https://download.geonames.org/export/dump/allCountries.zip",
+      "license": "CC BY 4.0 (geonames.org)",
+      "gives": "ADM1 + PCLI feature rows: subdivision/country coordinates and population",
+      "file": "allCountries.zip",
+      "bytes": 421182907,
+      "sha256": "6764ad05ba84d810e8cd7aa5ed8ee30088439a173fdf3f039eea376a139030f9",
+      "downloaded": "2026-09-07T16:58:42"
+    },
+    "unlocode_subdivisions": {
+      "url": "https://raw.githubusercontent.com/datasets/un-locode/main/data/subdivision-codes.csv",
+      "license": "ODC-PDDL (UNECE UN/LOCODE)",
+      "gives": "ISO 3166-2 subdivision codes and names",
+      "file": "subdivision-codes.csv",
+      "bytes": 132898,
+      "sha256": "a232ec6354fc3258718353b63b5f45092f8e0b6b5ecf9f1502d7bb0863bb5e8a",
+      "downloaded": "2026-09-07T18:03:55"
+    },
+    "opentraveldata_por": {
+      "url": "https://raw.githubusercontent.com/opentraveldata/opentraveldata/master/opentraveldata/optd_por_public.csv",
+      "license": "CC BY-SA 3.0 (opentraveldata)",
+      "gives": "IATA codes with location type \u2014 city codes vs airport codes",
+      "file": "optd_por_public.csv",
+      "bytes": 13244105,
+      "sha256": "171b8a8ad2ae96a451827327fcf5850be715d0f4adb36a3aa117c8ecb7ba7cfd",
+      "downloaded": "2026-09-07T16:58:31"
+    }
+  },
+  "tables": {
+    "countries": {
+      "rows": 252,
+      "with_coords": 193
+    },
+    "subdivisions": {
+      "rows": 4678,
+      "with_coords": 2802,
+      "usable_as_token": 303
+    },
+    "metro_codes": {
+      "rows": 9639
+    },
+    "clli_cities": {
+      "rows": 29,
+      "verified": 29
+    }
+  },
+  "policy": {
+    "region_min_len": 3,
+    "metro_min_page_rank": 0.05,
+    "clli": "curated \u2014 no open source (iconectiv proprietary); verified against GeoNames, superseded by mined dialects",
+    "metro_readable": 446,
+    "region_readable": 288
+  }
+}

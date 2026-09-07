@@ -54,3 +54,9 @@ full3k_v2_brain.db-*
 # decision tables (dcgeo/out/decisions/<run_id>.csv, ~240 MB per full dump,
 # + manifest) live under dcgeo/out/, which dcgeo/.gitignore ignores
 # wholesale; regenerate with: python -m dcgeo --db <db> decisions --export
+
+# reference sources: the RAW downloads land in dcgeo/data/reference_raw/
+# (GeoNames allCountries.zip alone is 421 MB) and are already covered by
+# dcgeo/.gitignore's blanket data/ rule. The small DERIVED tables under
+# data/reference/ and their MANIFEST are tracked; rebuild both with
+#   python -m dcgeo reference --refresh

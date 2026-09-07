@@ -30,7 +30,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from .. import __version__
-from ..core import config
+from ..core import config, reference
 from ..hostname.domains import registered_domain
 from ..hostname.gazetteer import norm
 from ..ingest import atlas, dumps as dumpmod
@@ -180,6 +180,17 @@ def pipeline(conn, db_path: Path, args, mode: str,
     run_id = store.new_run_id(mode)
     timings: dict[str, float] = {}
     config.REPORTS.mkdir(parents=True, exist_ok=True)
+
+    # The reference place tables are not optional: without them the
+    # hostname decoders read nothing and the run would quietly score with
+    # half a lexicon. Abort loudly instead (the audit's F13 rule).
+    missing = reference.missing()
+    if missing:
+        raise SystemExit(
+            f"\n  ABORT: reference tables missing ({', '.join(missing)}).\n"
+            f"  The decoders read countries, ISO 3166-2 subdivisions, IATA\n"
+            f"  city codes and CLLI heads from {reference.REFERENCE}.\n"
+            f"  Build them once with:  python -m dcgeo reference --refresh")
 
     if getattr(args, "dump", None) is None:
         found = dumpmod.discover("traceroute")
