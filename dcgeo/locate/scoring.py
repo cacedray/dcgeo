@@ -4,14 +4,8 @@ The idea in one line: independent pieces of evidence that AGREE on a place
 should compound into high confidence, and evidence that DISAGREES should stay
 visible instead of being silently discarded.
 
-Two generations live here:
-
-`_fuse_v1` — the pre-rewrite scorer, byte-for-byte: exact-string place
-groups, one vote per SOURCE. Kept so harness v2 could prove it reproduces
-the audited numbers (76.0/77.5/85.4 on the Jan artifacts) before behavior
-changed. Selected with DCGEO_FUSION=v1.
-
-`_fuse_v2` — the default. Three measured repairs (audit findings 9 + 7):
+`_fuse_v2` (the pre-2.0 scorer `_fuse_v1` lives under the git tag
+v1.0-final). Three measured repairs (audit findings 9 + 7):
 
   1. PLACE GEOMETRY GROUPING. Candidates whose coordinates lie within
      ~25 km are ONE place — "Frankfurt" and "Frankfurt am Main" reinforce
@@ -30,7 +24,7 @@ changed. Selected with DCGEO_FUSION=v1.
      correct by construction) and country-only verdicts stopped being
      dropped.
 
-Shared mechanics (both generations): noisy-OR fusion
+Mechanics: noisy-OR fusion
     p = 1 − ∏(1 − w_i)          (each w capped at 0.99)
 plus up to two 0.10 country-consistency boosters, a deterministic
 tiebreak, and the full evidence trail in the verdict.
@@ -48,10 +42,9 @@ from ..report.text import haversine_km
 GRANULARITY = {
     "ixp": "metro", "dns_city": "city", "dns_airport": "city",
     "dns_airport_other": "city", "dns_clli": "city", "dns_locode": "city",
-    "operator_rule": "city", "dns_metro": "metro", "dns_region": "region",
-    "dns_country": "country", "neighbor": "metro", "penultimate": "metro",
-    "disk": "region", "rtt": "metro", "asn_facility": "city",
-    "ipinfo": "city",
+    "dialect_rule": "city", "dns_metro": "metro", "dns_region": "region",
+    "dns_country": "country", "neighbor": "metro", "disk": "region",
+    "probe_metro": "metro", "asn_facility": "city",
 }
 _GRAN_ORDER = {"city": 0, "metro": 1, "region": 2, "country": 3}
 _RADIUS = {"city": 50, "metro": 50, "region": 300, "country": 1000}
@@ -75,72 +68,11 @@ def _granularity(cands, has_city: bool) -> str:
     return g
 
 
-def fuse(candidates, mode: str | None = None, disk=None) -> dict:
-    """Fuse candidates into one verdict. mode: None -> config.FUSION.
-    disk: optional (lat, lon, radius_km) probe-disk constraint (Phase R) —
-    candidates whose place physically cannot be inside it are vetoed."""
-    if (mode or config.FUSION) == "v1":
-        return _fuse_v1(candidates)
+def fuse(candidates, disk=None) -> dict:
+    """Fuse candidates into one verdict. disk: optional (lat, lon,
+    radius_km) probe-disk constraint — candidates whose place physically
+    cannot be inside it are vetoed (weight 0, still in the trail)."""
     return _fuse_v2(candidates, disk=disk)
-
-
-# ----------------------------------------------------------------------
-# generation 1 (frozen for reproduction proofs — do not edit)
-# ----------------------------------------------------------------------
-def _fuse_v1(candidates) -> dict:
-    if not candidates:
-        return {"located": False, "probability": 0.0, "evidence": []}
-
-    groups = defaultdict(list)
-    for c in candidates:
-        groups[norm(c.city) or f"cc:{c.country}"].append(c)
-
-    # which sources vouch for each country (feeds the consistency boost)
-    country_sources = defaultdict(set)
-    for c in candidates:
-        if c.country:
-            country_sources[c.country].add(c.source)
-
-    scored = []
-    for cs in groups.values():
-        by_src: dict[str, float] = {}
-        for c in cs:                       # one weight per source
-            by_src[c.source] = max(by_src.get(c.source, 0.0), c.weight)
-        rep = max(cs, key=lambda c: c.weight)
-        extra = country_sources.get(rep.country, set()) - set(by_src)
-        boosters = [0.10] * min(len(extra), 2)
-        p = _noisy_or(list(by_src.values()) + boosters)
-        scored.append((p, rep, by_src, len(boosters), cs))
-    # Deterministic order, including TIES: probability first, then more
-    # agreeing sources, then the stronger single source, then name.
-    scored.sort(key=lambda s: (-s[0], -len(s[2]), -max(s[2].values()),
-                               s[1].country or "~", norm(s[1].city) or "~"))
-
-    p, rep, by_src, n_boost, cs = scored[0]
-    radius = 25 if ("ixp" in by_src or "ipinfo" in by_src) else 50
-    terms = [f"(1-{w:.2f})" for w in by_src.values()] + ["(1-0.10)"] * n_boost
-    return {
-        "located": True,
-        "city": rep.city,
-        "country": rep.country,
-        "lat": rep.lat,
-        "lon": rep.lon,
-        "probability": round(p, 3),
-        "radius_km": radius,
-        "granularity": _granularity(cs, bool(rep.city)),
-        "sources": sorted(by_src),
-        "fusion": {
-            "weights": {s: round(w, 3) for s, w in sorted(by_src.items())},
-            "country_boosters": n_boost,
-            "formula": "p = 1 - " + "*".join(terms) + f" = {p:.3f}",
-        },
-        "conflicts": [{"city": r.city, "country": r.country,
-                       "probability": round(pp, 3)}
-                      for pp, r, _, _, _ in scored[1:4]],
-        "evidence": [{"source": c.source, "city": c.city, "country": c.country,
-                      "weight": c.weight, "detail": c.detail}
-                     for c in candidates],
-    }
 
 
 # ----------------------------------------------------------------------

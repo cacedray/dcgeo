@@ -1,9 +1,11 @@
 """store/ — WHAT DCGEO REMEMBERS between runs.
 
-One SQLite file (data/dcgeo.db) holds everything: the observation corpus, the
-reference tables built from PeeringDB, the gazetteer, learned rules, and run
-history. Open it with `store.connect()`; the schema (schema.sql) is applied on
-every connect and is safe to re-apply, so there is no separate migration step.
+One SQLite file per world (data/dcgeo.db for the flywheel, data/indrun_*.db
+per independent run) holds the corpus, the references, the adjacency
+store, the lock ledger, the dialects and the decision tables. Open it with
+`store.db.connect()`; the schema (schema.sql) is applied on every connect
+and is safe to re-apply. The comparator (IPinfo epochs) lives in a
+SEPARATE file (truth.py) that only the compare stage opens.
 """
 from .db import (connect, counts, get_meta, ip_key, lpm, net_bounds, set_meta,
                  upsert_observation)

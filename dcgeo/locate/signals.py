@@ -7,27 +7,26 @@ scorer treats them all the same. Adding a signal means writing one more
     from_ixp       the IP sits inside an exchange's peering LAN (PeeringDB).
                    Strongest signal, and works on hops with NO hostname.
     from_dns       the reverse-DNS name contains geo hints: tokenize the
-                   name, read each token via gazetteer + decoders, apply
-                   the operator's learned naming rule if we have one.
+                   name, read each token via gazetteer + decoders (the
+                   learned dialects are added by locate/lock.gather).
     from_disk      Phase R: the tightest sound probe-anchored disk is small
                    enough to NAME a metro (IPmap single-radius style). The
                    disk itself comes from the node table (store/graph.py).
     neighbor_candidate
-                   M3 helper: the single-city adjacent-anchor inheritance
-                   candidate at its measured operating point. The batch
-                   scorer (locate/trace_batch.py) drives it over context
-                   files; the live traceroute command uses it per trace.
+                   the single-city adjacent-anchor inheritance candidate
+                   at its measured operating point. The lock loop
+                   (locate/lock.py) drives it over the edge table; the live
+                   traceroute uses it per trace.
 
-`from_ipinfo` IS GONE (M2, scope rule 2): IPinfo is ground truth and a
-display-only comparison — it never scores. The truth DB has no import
-path from this module.
+There is no `from_ipinfo`: IPinfo is the comparator, opened after
+prediction — it never scores. The comparator DB has no import path from
+this module.
 """
 from __future__ import annotations
 
 from ..core import config
 from ..core.candidate import Candidate
-from ..hostname import gazetteer, places, tokenize
-from ..learn import rules
+from ..hostname import places, tokenize
 from ..store import db as dbm
 
 
@@ -40,21 +39,13 @@ def from_ixp(conn, ip) -> list[Candidate]:
                       detail=row["ix_name"] or "")]
 
 
-# what the conservative first-generation DNS signal accepted (the benchmark's
-# `--legacy` mode reproduces exactly this)
-_LEGACY_TYPES = ("dns_city", "dns_airport")
-
-
-def from_dns(conn, hostname, legacy=False) -> list[Candidate]:
-    """Geo candidates read out of the reverse-DNS name.
-
-    Default path: over-generate tokens (tokenize.geo_tokens), read whole
-    labels via gazetteer + decoders, read window fragments via the decoders
-    only, then let the operator's learned rule fire at high weight. Every
-    candidate carries the TOKEN it came from, so fusion v2 can collapse
-    same-token readings into one evidence unit. legacy=True keeps the old
-    conservative behaviour for before/after comparisons.
-    """
+def from_dns(conn, hostname) -> list[Candidate]:
+    """Geo candidates read out of the reverse-DNS name: over-generate
+    tokens (tokenize.geo_tokens), read whole labels via gazetteer +
+    decoders, read window fragments via the decoders only. Every candidate
+    carries the TOKEN it came from, so fusion collapses same-token readings
+    into one evidence unit. The learned layer (dialect_rule) is applied by
+    locate/lock.gather, not here."""
     if not hostname:
         return []
     best: dict[tuple, Candidate] = {}
@@ -63,31 +54,6 @@ def from_dns(conn, hostname, legacy=False) -> list[Candidate]:
         key = (c.source, c.city, c.country, c.token)
         if key not in best or c.weight > best[key].weight:
             best[key] = c
-
-    if legacy:
-        for tok in set(tokenize.tokenize(hostname)):
-            for g in gazetteer.lookup(conn, tok):
-                if g["type"] in _LEGACY_TYPES:
-                    add(Candidate(g["city"] or "", (g["country"] or "").upper(),
-                                  g["lat"], g["lon"], g["type"], g["weight"],
-                                  tok, token=tok))
-        return list(best.values())
-
-    if config.FUSION == "v1":
-        # the reproduction path: pre-M4 tokenizer + ungated country codes,
-        # so DCGEO_FUSION=v1 re-creates the audited verdicts exactly
-        full_v1, windows_v1 = tokenize.geo_tokens_v1(hostname)
-        for tok in sorted(full_v1):
-            for c in places.token_candidates(conn, tok, use_gazetteer=True,
-                                             whole_label=True):
-                add(c)
-        for tok in sorted(windows_v1):
-            for c in places.token_candidates(conn, tok, use_gazetteer=False,
-                                             whole_label=True):
-                add(c)
-        for c in rules.apply(conn, hostname):
-            add(c)
-        return list(best.values())
 
     # sorted() so candidate order (and with it any tie in the scorer) never
     # depends on set iteration order / the process hash seed
@@ -100,8 +66,6 @@ def from_dns(conn, hostname, legacy=False) -> list[Candidate]:
         for c in places.token_candidates(conn, tok, use_gazetteer=False,
                                          whole_label=False):
             add(c)
-    for c in rules.apply(conn, hostname):  # learned operator rule, high weight
-        add(c)
     return list(best.values())
 
 

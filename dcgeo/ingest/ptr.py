@@ -187,3 +187,69 @@ def resolve_ptr_zdns(ips) -> dict:
     """Back-compat shim (pre-v1.0 callers): hostnames only."""
     hosts, _ = resolve_ptr(ips)
     return hosts
+
+
+def resolve_cached(conn, ips, stem: str, limit: int, fresh: bool):
+    """Reverse-DNS for a dump's hop IPs with a status-carrying cache file
+    (out/cache/resolved_<stem>.<limit>.csv) and the corpus upsert.
+    Returns (host_by_ip, status_by_ip, resolver_stats, cache_note).
+
+    Staleness rule on the corpus: an authoritative NXDOMAIN clears a stored
+    hostname; a transient failure keeps it (that distinction is exactly why
+    rcode exists)."""
+    import csv
+    import ipaddress
+    import time
+
+    from ..core import config
+
+    config.CACHE.mkdir(parents=True, exist_ok=True)
+    cache = config.CACHE / f"resolved_{stem}.{limit}.csv"
+    cache_note = "fresh resolution"
+    resolver_stats: dict = {}
+    host_by_ip: dict = {}
+    status_by_ip: dict = {}
+
+    if not fresh and cache.exists():
+        with open(cache, newline="", encoding="utf-8") as fh:
+            for r in csv.DictReader(fh):
+                if r.get("hostname"):
+                    host_by_ip[r["ip"]] = r["hostname"]
+                status_by_ip[r["ip"]] = r.get("status") or ""
+        age_h = (time.time() - cache.stat().st_mtime) / 3600
+        cache_note = f"cache {cache.name} ({age_h:.1f} h old)"
+        resolver_stats = {"from_cache": True, "cache_age_hours": round(age_h, 1)}
+        print(f"    using cached resolution ({cache.name}); --fresh to redo",
+              file=sys.stderr)
+    else:
+        host_by_ip, extra = resolve_ptr(ips)
+        status_by_ip = extra["status"]
+        resolver_stats = extra["stats"]
+        if host_by_ip:              # never cache a failed (empty) resolution
+            with open(cache, "w", newline="", encoding="utf-8") as fh:
+                w = csv.writer(fh)
+                w.writerow(["ip", "hostname", "status"])
+                w.writerows([ip, host_by_ip.get(ip, ""),
+                             status_by_ip.get(ip, "")] for ip in ips)
+
+    now = time.strftime("%Y-%m-%dT%H:%M:%S")
+    rows = []
+    for ip in ips:
+        host = host_by_ip.get(ip)
+        st = status_by_ip.get(ip, "")
+        rows.append((ip, ipaddress.ip_address(ip).version, host or None,
+                     st or None, now, now, now))
+    conn.executemany(
+        "INSERT INTO observation(ip,version,hostname,rcode,resolved_at,"
+        "seen_count,sources,first_seen,last_seen) "
+        "VALUES (?,?,?,?,?,1,'run',?,?) ON CONFLICT(ip) DO UPDATE SET "
+        "hostname=CASE WHEN excluded.hostname IS NOT NULL "
+        "  THEN excluded.hostname "
+        "  WHEN excluded.rcode='NXDOMAIN' THEN NULL "
+        "  ELSE observation.hostname END, "
+        "rcode=COALESCE(excluded.rcode, observation.rcode), "
+        "resolved_at=COALESCE(excluded.resolved_at, observation.resolved_at), "
+        "seen_count=observation.seen_count+1, "
+        "last_seen=excluded.last_seen", rows)
+    conn.commit()
+    return host_by_ip, status_by_ip, resolver_stats, cache_note

@@ -7,11 +7,9 @@ parsed when one of OUR IPs actually falls inside that prefix. The IPs are
 kept as sorted integers per address family, so "any of mine inside?" is two
 bisects. Longest prefix wins when several lines cover the same IP.
 
-v1.0 (M2): results land in the separate TRUTH DATABASE (store/truth.py),
-keyed by the dump's epoch — IPinfo is ground truth and display-only
-comparison, never a scoring signal. The legacy `fill_ip_locations` (state-DB
-ip_location table) remains ONLY for the frozen pre-v1.0 experiments; no
-v1.0 code path calls it.
+Results land in the separate COMPARATOR DATABASE (store/truth.py), keyed
+by the dump's epoch — IPinfo is the comparator, opened after prediction,
+never a scoring signal.
 
 The scan itself has a fast path: the compiled helper (../dcgeo-parse,
 `ipinfo` mode) does the same streaming pass with parallel line processing
@@ -173,18 +171,3 @@ def fill_truth(truth_conn, ips, dump, limit: int = 0,
         ((ip, c, rg, cc, la, lo) for ip, (c, rg, cc, la, lo) in loc.items()),
         source=Path(dump).name + (f" PARTIAL:{limit}" if limit else ""))
     return epoch, n
-
-
-def fill_ip_locations(conn, ips, dump, limit: int = 0) -> int:
-    """LEGACY (pre-v1.0): rewrite the state DB's ip_location table. Kept
-    only so the frozen experiments (dc_census.py & co.) keep running —
-    v1.0 code paths use fill_truth() instead."""
-    loc = scan(ips, dump, limit)
-    conn.execute("DELETE FROM ip_location")
-    conn.executemany(
-        "INSERT OR REPLACE INTO ip_location(ip,version,city,country,lat,lon,"
-        "source,confidence) VALUES (?,?,?,?,?,?,'ipinfo',0.85)",
-        [(ip, ipaddress.ip_address(ip).version, c, cc, la, lo_)
-         for ip, (c, _rg, cc, la, lo_) in loc.items()])
-    conn.commit()
-    return len(loc)

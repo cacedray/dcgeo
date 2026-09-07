@@ -24,13 +24,11 @@ from __future__ import annotations
 
 import sys
 
-from dcgeo.hostname import tokenize
-from dcgeo.ingest import atlas, probes as probesmod
-from dcgeo.locate.verdict import node_disk
-from dcgeo.report.run import _resolve as v1_resolve
-from dcgeo.store import db as dbm
-
-from . import graph
+from ..hostname import tokenize
+from ..ingest import atlas, probes as probesmod
+from ..ingest.ptr import resolve_cached
+from ..locate.verdict import node_disk
+from ..store import db as dbm, graph
 
 
 def _log(msg):
@@ -42,7 +40,7 @@ def build(conn, dump, limit: int = 0, probes_path=None) -> dict:
     per-node disks (all probes with coordinates trusted, net of anycast).
     Returns {graph:…, probes:…, context:…}."""
     ctx, ctx_meta = atlas.ensure_context(dump, limit)
-    gstats = graph.build(conn, dump, limit)
+    gstats = graph.derive(conn, dump, limit)
     pstats = probesmod.build(conn, dump, limit, truth_map=None,
                              probes_path=probes_path)
     if not pstats.get("probes"):
@@ -52,11 +50,9 @@ def build(conn, dump, limit: int = 0, probes_path=None) -> dict:
 
 
 def resolve(conn, ips, stem: str, limit: int, fresh: bool):
-    """Reverse-DNS with status-carrying cache — v1's stage 2, unchanged
-    (same cache files, so a v2 run on a dump v1 already resolved reuses the
-    work when fresh=False). Returns (host_by_ip, status_by_ip, stats, note).
-    """
-    return v1_resolve(conn, ips, stem, limit, fresh)
+    """Reverse-DNS with the status-carrying cache (ingest/ptr.py).
+    Returns (host_by_ip, status_by_ip, stats, note)."""
+    return resolve_cached(conn, ips, stem, limit, fresh)
 
 
 def instruments(conn, ip: str, hostname: str | None = None) -> dict:

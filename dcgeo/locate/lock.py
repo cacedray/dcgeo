@@ -40,16 +40,17 @@ from __future__ import annotations
 import sys
 import time
 
-from dcgeo.hostname import places, tokenize
-from dcgeo.hostname.decode import COUNTRY_CODES
-from dcgeo.hostname.domains import registered_domain
-from dcgeo.hostname.gazetteer import city_match, norm
-from dcgeo.locate import scoring, signals
-from dcgeo.locate.trace_batch import _slim, neighbor_pass
-from dcgeo.locate.verdict import city_coords, node_disk
-from dcgeo.report.text import haversine_km
+from collections import defaultdict
 
-from . import config, dialect
+from ..core import config
+from ..hostname import places, tokenize
+from ..hostname.decode import COUNTRY_CODES
+from ..hostname.domains import registered_domain
+from ..hostname.gazetteer import city_match, norm
+from ..learn import dialect
+from ..report.text import haversine_km
+from . import scoring, signals
+from .verdict import city_coords, node_disk
 
 # 2-letter codes whose network meaning towers over the country reading
 # (same list decode.py uses for the whole-label country hint)
@@ -60,14 +61,62 @@ def _log(msg):
     print(msg, file=sys.stderr, flush=True)
 
 
+def _slim(v: dict) -> dict:
+    """The verdict projection the run keeps per IP (decision table group F,
+    the comparison)."""
+    return {
+        "city": v.get("city") or "",
+        "country": v.get("country") or "",
+        "lat": v.get("lat"),
+        "lon": v.get("lon"),
+        "p": v.get("probability", 0.0),
+        "granularity": v.get("granularity", "city"),
+        "sources": tuple(v.get("sources", ())),
+        "located": v.get("located", False),
+    }
+
+
+def neighbor_pass(conn, anchors: dict, delta_ms: float | None = None) -> dict:
+    """Walk the edge table once; for every non-anchor IP adjacent to an
+    anchor, accumulate (anchor city, |delta_median|, n). The edge table
+    already holds each pair's SIGNED delta distribution, so the gate reads
+    |delta_median| <= the budget — the distribution gate for n >= 5, the
+    observed delta for tiny n. Returns
+    {ip: {"cities": {city_key: (city, cc, best_delta, n_obs)},
+          "n_cities_any": int}}."""
+    budget = config.NEIGHBOR_DELTA_MS if delta_ms is None else delta_ms
+    acc: dict = defaultdict(lambda: {"cities": {}, "any": set()})
+    for r in conn.execute(
+            "SELECT ip_a, ip_b, delta_median, delta_n, n_traces FROM edge"):
+        for u, a in ((r["ip_b"], r["ip_a"]), (r["ip_a"], r["ip_b"])):
+            an = anchors.get(a)
+            if an is None or u in anchors:
+                continue
+            key, city, cc = an
+            slot = acc[u]
+            slot["any"].add(key)
+            med = r["delta_median"]
+            if med is None or abs(med) > budget:
+                continue
+            cur = slot["cities"].get(key)
+            n_obs = r["delta_n"] or r["n_traces"]
+            if cur is None or abs(med) < cur[2]:
+                slot["cities"][key] = (city, cc, abs(med),
+                                       (cur[3] if cur else 0) + n_obs)
+            else:
+                slot["cities"][key] = (cur[0], cur[1], cur[2],
+                                       cur[3] + n_obs)
+    return {ip: {"cities": s["cities"], "n_cities_any": len(s["any"])}
+            for ip, s in acc.items()}
+
+
 # ----------------------------------------------------------------------
-# candidates: the v1 microscope minus v1's IPinfo-taught operator rules
+# candidates: the hostname microscope + dialects + physics
 # ----------------------------------------------------------------------
 def dns_candidates(conn, hostname: str | None) -> list:
-    """Geo candidates read out of the reverse-DNS name — v1's over-generate
-    tokenizer + gazetteer + decoders + measured poison block, WITHOUT
-    learn/rules.apply (operator_rule was mined from IPinfo; v2's learned
-    layer is dialect_rule, applied separately)."""
+    """Geo candidates read out of the reverse-DNS name — the over-generate
+    tokenizer + gazetteer + decoders + the frozen poison block. The learned
+    layer (dialect_rule) is applied separately by gather()."""
     if not hostname:
         return []
     best: dict[tuple, object] = {}

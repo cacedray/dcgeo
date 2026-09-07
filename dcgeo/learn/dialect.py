@@ -1,9 +1,9 @@
 """Dialects: how abbreviations enter the lexicon — from LOCKS, never IPinfo.
 
 A dialect rule says: "on THIS operator, THIS token means THIS city"
-(`kas` -> Kassel on unity-media.net). v1's operator_rule was mined from
-IPinfo anchors before scoring; that teacher is gone. The v2 teacher is the
-engine's own generation-0 locks: hops that physics + strong naming pinned
+(`kas` -> Kassel on unity-media.net). The pre-2.0 engine mined operator
+rules from IPinfo anchors before scoring; that teacher is gone. The
+teacher is the engine's own generation-0 locks: hops that physics + strong naming pinned
 without inheritance. The mining pool spans every run in the DB — a second
 Atlas hour, CAIDA, or the home campaign against a DB that already locked
 Unity Media's `kas` is how runs teach each other.
@@ -33,12 +33,12 @@ import re
 import time
 from collections import Counter, defaultdict
 
-from dcgeo.core.candidate import Candidate
-from dcgeo.hostname import tokenize
-from dcgeo.hostname.domains import registered_domain
-from dcgeo.hostname.gazetteer import norm
-
-from . import config, dialect_frozen
+from ..core import config
+from ..core.candidate import Candidate
+from ..hostname import tokenize
+from ..hostname.domains import registered_domain
+from ..hostname.gazetteer import norm
+from . import dialect_frozen
 
 _SKIP = tokenize.NOISE | tokenize.INTERFACE_PREFIXES
 
@@ -93,8 +93,8 @@ def _teach_tokens(hostname: str, operator: str) -> set[str]:
 def mine(conn, run_locks: dict, host_by_ip: dict, run_id: str) -> dict:
     """Re-derive the dialect table from the pooled gen-0 lock ledger (all
     prior runs) + this run's in-memory gen-0 locks. Returns stats."""
-    from . import store as v2store
-    teach = v2store.mining_locks(conn)
+    from ..store import ledger
+    teach = ledger.mining_locks(conn)
     for ip, L in run_locks.items():
         if L["generation"] == 0 and L["class"] != "dialect_rule":
             teach[ip] = (L["city"], L["country"], L["lat"], L["lon"])

@@ -73,11 +73,8 @@ def connect(path: Path | None = None) -> Connection:
 _NEW_COLUMNS = {
     "facility": (("org_id", "INTEGER"), ("org_name", "TEXT")),
     "network": (("website", "TEXT"), ("org_id", "INTEGER")),
-    # M6: zdns status is recorded, not collapsed into "no PTR"
+    # zdns status is recorded, not collapsed into "no PTR"
     "observation": (("rcode", "TEXT"), ("resolved_at", "TEXT")),
-    # M4: rules carry their mining epoch + true holdout accuracy
-    "operator_rule": (("mined_epoch", "TEXT"), ("holdout_accuracy", "REAL"),
-                      ("holdout_samples", "INTEGER")),
     "run_log": (("manifest", "TEXT"),),
 }
 
@@ -110,7 +107,7 @@ def lpm(conn, table: str, ip: str):
     """Longest-prefix match: the most specific stored range containing `ip`.
 
     Works on any table with (start, end, version, prefixlen) columns
-    (ixp_prefix, prefix_location). Returns the Row or None.
+    (ixp_prefix). Returns the Row or None.
     """
     key, ver = ip_key(ip)
     if key is None:
@@ -192,9 +189,8 @@ def counts(conn) -> dict:
     """Row count of every table — the quick 'what does the corpus hold' view."""
     out = {}
     for t in ("observation", "ixp_prefix", "facility", "netfac", "network",
-              "ixfac", "city_rtt", "gazetteer", "ip_location",
-              "prefix_location", "prefix_origin", "operator_rule",
-              "naming_template", "run_log", "edge", "node", "rule_anchor",
-              "token_block"):
+              "ixfac", "gazetteer", "prefix_origin", "naming_template",
+              "token_block", "run_log", "edge", "node", "lock",
+              "dialect_rule"):
         out[t] = conn.execute(f"SELECT COUNT(*) c FROM {t}").fetchone()["c"]
     return out

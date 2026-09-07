@@ -1,11 +1,11 @@
 """Chop a hostname into candidate tokens for the geo lookup.
 
-Two generations of tokenizer live here on purpose:
+Two tokenizers live here on purpose:
 
-    tokenize()    the original, conservative one — kept byte-for-byte identical
-                  to the legacy pipeline so old results stay reproducible, and
-                  used as the `--legacy` baseline in benchmarks.
-    geo_tokens()  the current one — it OVER-generates and lets the gazetteer,
+    tokenize()    the conservative one — plain alpha runs, interface
+                  prefixes and noise dropped; used where a coarse token
+                  list is enough (templates, the operator card).
+    geo_tokens()  the engine's — it OVER-generates and lets the gazetteer,
                   the decoders and the scorer decide what is real. Finding
                   more candidates is fine; trusting them too much would not
                   be. The trust lives in the weights, not here.
@@ -70,25 +70,6 @@ def tokenize(hostname: str) -> list[str]:
                         and piece not in NOISE):
                     tokens.append(piece)
     return tokens
-
-
-def geo_tokens_v1(hostname: str):
-    """The pre-M4 candidate generator, byte-for-byte (digits stripped,
-    prefix-only windows, interface stoplist eats country codes). Kept ONLY
-    so the DCGEO_FUSION=v1 reproduction path re-creates the audited
-    verdicts exactly; no v2 code path calls this."""
-    full, windows = set(), set()
-    drop = INTERFACE_PREFIXES | NOISE
-    for label in hostname.lower().split("."):
-        for part in label.split("-"):
-            for piece in re.findall(r"[a-z]+", part):
-                if len(piece) < 2 or piece in drop:
-                    continue
-                full.add(piece)
-                if len(piece) > 6:
-                    for w in (6, 5, 4):
-                        windows.add(piece[:w])
-    return full, windows
 
 
 def geo_tokens(hostname: str):

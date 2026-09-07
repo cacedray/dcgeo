@@ -1,7 +1,7 @@
 """Live vantage + single-target lookups: the house is a probe.
 
-The 17 Aug campaign ran the v1 brain read-only from this house and the
-engine misread its own first hops (`kas` -> Kas, SD at 16 ms) because no
+The 17 Aug 2026 campaign ran the pre-2.0 brain read-only from this house
+and it misread its own first hops (`kas` -> Kas, SD at 16 ms) because no
 disk existed for IPs the Atlas census never saw. Here the live box IS a
 G=1 probe at config.VANTAGE_LAT/LON: every hop gets a path disk
 (100 km/ms x its RTT around the house), candidates that physically cannot
@@ -22,16 +22,18 @@ from __future__ import annotations
 import json
 import sys
 
-from dcgeo.locate import facility, scoring, signals
-from dcgeo.locate.verdict import _resolve_target, city_coords, nearest_city, node_disk
-from dcgeo.core.candidate import Candidate
-from dcgeo.hostname.domains import registered_domain
-from dcgeo.hostname.gazetteer import city_match, norm
-from dcgeo.report import text as t
-from dcgeo.report.trace import _is_public, _parse_hop, _resolve_target as trace_target, _reverse_dns, _run_tracer
-from dcgeo.store import db as dbm
-
-from . import config, decision, dialect, graph, lock, pass0, store
+from ..core import config
+from ..core.candidate import Candidate
+from ..hostname.domains import registered_domain
+from ..hostname.gazetteer import city_match, norm
+from ..learn import dialect
+from ..pipeline import decision, pass0
+from ..report import text as t
+from ..report.trace import (_is_public, _parse_hop, _reverse_dns,
+                            _resolve_target as trace_target, _run_tracer)
+from ..store import db as dbm, graph, ledger as store
+from . import facility, lock, scoring, signals
+from .verdict import _resolve_target, city_coords, nearest_city, node_disk
 
 
 def _log(msg):
@@ -152,17 +154,18 @@ def locate_live(conn, hops: list[dict], dialects: dict) -> list[dict]:
 # ----------------------------------------------------------------------
 # commands
 # ----------------------------------------------------------------------
-def cmd_find(conn, args) -> None:
+def find_one(conn, target: str) -> dict:
     """One target: instruments, candidates, fused verdict, lock decision,
-    dialects for its operator — and IPinfo as a DISPLAY-ONLY line."""
-    ip, host = _resolve_target(conn, args.target)
+    dialects for its operator, and the stored decision row when a run
+    wrote one (IPinfo appears only there, under cmp_*)."""
+    ip, host = _resolve_target(conn, target)
     dialects = dialect.load(conn)
     disk = node_disk(conn, ip) if ip else None
     cands = lock.gather(conn, ip, host, dialects)
     v = scoring.fuse(cands, disk=disk)
     L = lock.lock_check(conn, v, cands, disk, host, lock.t_for(1), 1)
     out = {
-        "query": args.target, "ip": ip, "hostname": host,
+        "query": target, "ip": ip, "hostname": host,
         "instruments": pass0.instruments(conn, ip, host) if ip else None,
         "verdict": {k: v.get(k) for k in
                     ("located", "city", "country", "probability",
@@ -177,18 +180,16 @@ def cmd_find(conn, args) -> None:
         stored = decision.fetch(conn, ip)
         if stored:
             out["decision"] = stored
-    try:
-        from dcgeo.interface.api import ipinfo_comparison
-        cmp_ = ipinfo_comparison(ip, db_path=args.db)
-        if cmp_:
-            out["ipinfo_says"] = cmp_       # display-only — never fused
-    except Exception:
-        pass
-    print(json.dumps(out, ensure_ascii=False, indent=2, default=str))
+    return out
+
+
+def cmd_find(conn, args) -> None:
+    print(json.dumps(find_one(conn, args.target), ensure_ascii=False,
+                     indent=2, default=str))
 
 
 def cmd_traceroute(conn, args) -> None:
-    """Live traceroute from the house vantage, located by the v2 engine.
+    """Live traceroute from the house vantage, located by the engine.
     Locks land in the ledger (run id live-<stamp>) and the trace merges
     into the path-union graph — live is part of the flywheel."""
     dst_ip, dst_name = trace_target(args.target)
@@ -209,7 +210,7 @@ def cmd_traceroute(conn, args) -> None:
     public = [ip for _, ip, _ in hops_raw if ip and _is_public(ip)]
     host_by_ip = _reverse_dns(conn, public)
     for ip in public:
-        dbm.upsert_observation(conn, ip, host_by_ip.get(ip), source="v2trace")
+        dbm.upsert_observation(conn, ip, host_by_ip.get(ip), source="trace")
     conn.commit()
 
     hops = [{"ip": ip, "hostname": host_by_ip.get(ip) if ip else None,
@@ -246,7 +247,7 @@ def cmd_traceroute(conn, args) -> None:
         }, ensure_ascii=False, indent=2, default=str))
         return
 
-    print(t.title(f"v2dcgeo TRACEROUTE  {label}"))
+    print(t.title(f"dcgeo TRACEROUTE  {label}"))
     print(t.kv("vantage", f"house probe at {config.VANTAGE_LAT:.4f}, "
                f"{config.VANTAGE_LON:.4f} (G=1 geometry)"))
     print()
@@ -278,7 +279,7 @@ def cmd_traceroute(conn, args) -> None:
         rows.append([no, ip, f"{rtt:.1f}" if rtt is not None else "",
                      host, place])
     print(t.table(rows, headers=("hop", "ip", "ms", "reverse dns",
-                                 "v2 verdict")))
+                                 "verdict")))
 
     print(t.section("DESTINATION DATACENTER"))
     if last_locked is None:
@@ -297,8 +298,8 @@ def cmd_traceroute(conn, args) -> None:
     if not endpoint:
         print("   NOTE: this building is where traffic was last LOCKED, "
               "not the endpoint —")
-        print("   the destination itself stays unnamed (the known v1 hole, "
-              "unchanged in v2).")
+        print("   the destination itself stays unnamed (destinations are "
+              "future work).")
     print()
     print(t.table([[f"{f['score']:.2f}", (f["name"] or "?")[:44],
                     (f["org"] or "")[:20]]

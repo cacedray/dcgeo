@@ -1,57 +1,56 @@
-"""dcgeo — a learning datacenter-geolocation engine.
+"""dcgeo — a datacenter-geolocation engine that locks what physics and
+naming make undeniable, then teaches itself the rest.
 
-The question it answers: "WHERE is this IP / hostname?" — as a city/metro
-verdict with a calibrated probability and an evidence trail, built by fusing
-every available signal (IXP membership, reverse-DNS naming, known locations,
-learned per-operator naming rules).
+The question it answers: "WHERE is this hop IP?" — a city lock with its
+evidence on record, then a ranked guess at the BUILDING (PeeringDB
+facility). One SQLite state file per run; IPinfo is a comparator that is
+opened after prediction, never a signal.
 
-Two halves:
-    learn   pour data in (PeeringDB, traceroute dumps, IPinfo) — it
-            accumulates in one SQLite file and every later answer gets better.
-    find    ask questions and read the evidence.
+THE PIPELINE (pipeline/run.py):
+
+    pass 0    instruments, no cities: the path-union graph, probe PATH
+              DISKS (100 km/ms x min RTT around the probe), reverse-DNS
+              with status, IXP LAN + BGP origin per IP
+    pass 1    LOCK = evidence class + probe disk + T floor (generation 0):
+              ixp · dns_airport (needs a country token) · dns_clli ·
+              dns_locode · full dns_city word · dialect_rule; plus
+              physics-only locks (sound disk <= 100 km names the city)
+    dialects  mine (operator, token) -> city from gen-0 locks ONLY,
+              holdout-on-locks gated; persisted, so runs teach each other
+    pass 2+   T drops per schedule, dialects fire, G=1 inheritance from
+              gen-0 locks (single adjacent anchor city, |delta| <= 1 ms)
+    facility  rank PeeringDB buildings for confident gen-0 city locks
+    compare   IPinfo opened NOW: agreement at the claim's level and the
+              physics adjudication (who lies inside the hop's disk)
+    decision  ONE ROW PER HOP IP with every input and every intermediate
+              decision — table `decision` + out/decisions/<run>.csv
 
 THE MAP — where things happen:
 
-    core/         SHARED VOCABULARY   config.py: every path and tunable,
-                                      env-overridable; candidate.py: the one
-                                      data shape all signals emit
-    interface/    ENTRY POINTS        cli.py: every command (parse args,
-                                      dispatch — no logic); api.py: optional
-                                      HTTP wrapper (FastAPI)
-
-    store/        WHAT IT REMEMBERS   SQLite schema + connection + helpers;
-                                      graph.py: the derived adjacency store
-                                      (edge/node); truth.py: the SEPARATE
-                                      truth DB (IPinfo grades, never scores)
-    ingest/       GETTING DATA IN     dump discovery/picker, Atlas CONTEXT
-                                      files (one row per hop occurrence),
-                                      zdns reverse-DNS with status+retry,
-                                      PeeringDB, IPinfo->truth, RIPE probe
-                                      coordinates (Phase R), fetchers
-    hostname/     READING A HOSTNAME  tokenizer (digits kept, ISO-aware),
-                                      gazetteer (GeoNames+LOCODE, measured
-                                      collision policy), code decoders,
-                                      operator extraction, `explain`
-    learn/        LEARNED KNOWLEDGE   per-operator rules (epoch-tagged,
-                                      holdout-validated, anchors recorded),
-                                      measured poison-token kill, isotonic
-                                      calibration, naming templates
-    locate/       EVIDENCE -> VERDICT signals.py -> scoring.py (v2: place
-                                      geometry + per-token dedup +
-                                      granularity) -> verdict.py; the
-                                      whole-dump batch scorer with
-                                      from_neighbor (trace_batch.py);
-                                      facility.py: city -> BUILDING ranker
-    report/       HUMAN OUTPUT        grading harness v2 (run + grade:
-                                      funnel first, truth tiers, bulk-
-                                      default detector, PR curves),
-                                      destinations (M7), indrun, bench,
-                                      info, stats, operator cards, live
-                                      `traceroute`
+    core/       config.py: every path and tunable, env-overridable;
+                candidate.py: the one data shape all signals emit
+    interface/  cli.py: every command; api.py: optional HTTP wrapper
+    store/      db.py + schema.sql (state), graph.py (the adjacency store
+                + live merge), ledger.py (locks, references),
+                truth.py (the SEPARATE comparator DB)
+    ingest/     dump discovery, Atlas CONTEXT files, zdns reverse-DNS
+                with the status cache, PeeringDB, IPinfo -> comparator,
+                RIPE probe coordinates, BGP origins, fetchers
+    hostname/   tokenizer, gazetteer, code decoders, operator extraction,
+                `explain`
+    learn/      dialect.py (the mined lexicon) + frozen seed and poison
+                lists, naming templates
+    locate/     signals -> scoring (fusion) -> lock.py (the gates, the
+                pass loop) -> facility.py; live.py: `find` + `traceroute`
+    pipeline/   pass0, run (the stages), indrun (fresh world),
+                decision (the per-IP table)
+    report/     grade (comparison primitives), info, stats, operator
+                card, text formatting, live-trace plumbing
+    remote/     the vantage-point measurement script
 
 Start with:  python -m dcgeo info        (what is configured / reachable?)
 Then:        python -m dcgeo --help      (every command)
-Docs:        README.md — commands, signals, fusion, grading, env vars
+Docs:        README.md · DECISION_TABLE.md
 """
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"

@@ -9,7 +9,7 @@ the resolution (--use-cache reuses a v1/v2 cache file and is stamped as an
 engineering shortcut, like --truth-db).
 
 The fresh DB is kept (data/v2indrun_<stamp>.db) so the run's world stays
-queryable:  python -m v2dcgeo --db <file> find|stats|dialects ...
+queryable:  python -m dcgeo --db <file> decisions|find|stats|dialects ...
 """
 from __future__ import annotations
 
@@ -17,9 +17,10 @@ import sys
 import time
 from pathlib import Path
 
-from dcgeo.ingest import dumps as dumpmod
-
-from . import config, run as runmod, store
+from ..core import config
+from ..ingest import dumps as dumpmod
+from ..store import db as dbm, ledger as store
+from . import run as runmod
 
 
 def _log(msg):
@@ -39,7 +40,7 @@ def _newest(kind: str, override) -> Path | None:
 
 def run(args) -> None:
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    _log("=== v2 independent run — inputs (newest BY NAME wins) ===")
+    _log("=== independent run — inputs (newest BY NAME wins) ===")
     atlas_dump = _newest("traceroute", getattr(args, "dump", None))
     if atlas_dump is None:
         raise SystemExit("indrun: no traceroute dump found — pass --dump")
@@ -49,12 +50,12 @@ def run(args) -> None:
     bgp_table = _newest("bgp", getattr(args, "bgp", None))
     probes_file = _newest("probes", getattr(args, "probes", None))
     if probes_file is None:
-        raise SystemExit("indrun: no probe archive found — v2 locks REQUIRE "
+        raise SystemExit("indrun: no probe archive found — locks REQUIRE "
                          "path disks (dcgeo fetch probes)")
 
-    db_path = Path(args.db) if args.db else config.DATA / f"v2indrun_{stamp}.db"
+    db_path = Path(args.db) if args.db else config.DATA / f"indrun_{stamp}.db"
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = store.connect(db_path)
+    conn = dbm.connect(db_path)
     if not store.is_fresh(conn):
         raise SystemExit(
             f"indrun: {db_path} already holds state — an independent run "
@@ -62,7 +63,7 @@ def run(args) -> None:
             f"--db path, or none for an auto-stamped one.")
     _log(f"    fresh db    {db_path}")
 
-    _log("=== references from the chosen dumps + frozen v1 poison ===")
+    _log("=== references from the chosen dumps + frozen poison list ===")
     store.build_references(conn, pdb_dump=pdb_dump,
                            bgp_tables=[bgp_table] if bgp_table else None,
                            log=_log)
@@ -83,9 +84,9 @@ def run(args) -> None:
     }
     runmod.pipeline(conn, db_path, args, mode="indrun", indrun_inputs=inputs)
     _log(f"\nthe independent world is kept: {db_path}")
-    _log(f"query it:  python -m v2dcgeo --db {db_path} stats | find ... | "
-         f"dialects")
+    _log(f"query it:  python -m dcgeo --db {db_path} decisions | find ... | "
+         f"dialects | stats")
 
 
 if __name__ == "__main__":
-    print("use: python -m v2dcgeo indrun", file=sys.stderr)
+    print("use: python -m dcgeo indrun", file=sys.stderr)

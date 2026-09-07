@@ -4,40 +4,15 @@ Needs `pip install fastapi uvicorn`; the CLI never does. One fresh SQLite
 connection per request keeps it safe under WAL (readers don't block writers).
 
     GET /health           liveness + table counts
-    GET /find/{target}    the scored verdict (same JSON as `find`) — with
-                          an `ipinfo_says` DISPLAY-ONLY comparison field
-                          when the truth DB knows the IP (never fused)
+    GET /find/{target}    the same JSON as `find`: instruments, verdict,
+                          lock decision, dialects, and the stored decision
+                          row when a run wrote one (IPinfo only there,
+                          under cmp_* — never fused)
     GET /explain/{host}   the label-by-label reading (same as `explain --json`)
 """
 from __future__ import annotations
 
-from ..locate import locate
 from ..store import db as dbm
-
-
-def ipinfo_comparison(ip: str | None, db_path=None) -> dict | None:
-    """DISPLAY-ONLY: what the newest truth epoch says about this IP.
-    Returned NEXT TO the verdict, never inside its evidence (M2 rule 2).
-    db_path: the state DB in use — its SIBLING truth DB is consulted, so
-    `--db some_run.db find ...` compares against that run's own truth."""
-    if not ip:
-        return None
-    from ..store import truth as truthmod
-    tpath = truthmod.path_for(db_path)
-    if not tpath.exists():
-        return None
-    tconn = truthmod.connect(tpath)
-    eps = truthmod.epochs(tconn)
-    if not eps:
-        return None
-    r = tconn.execute(
-        "SELECT city, region, country FROM truth_ip WHERE epoch=? AND ip=?",
-        (eps[-1], ip)).fetchone()
-    if not r:
-        return None
-    return {"epoch": eps[-1], "city": r["city"], "region": r["region"],
-            "country": r["country"],
-            "note": "comparison only — never part of the verdict"}
 
 
 def build_app():
@@ -45,6 +20,7 @@ def build_app():
 
     from .. import __version__
     from ..hostname import explain as ex
+    from ..locate import live
 
     app = FastAPI(title="dcgeo", version=__version__)
 
@@ -54,11 +30,7 @@ def build_app():
 
     @app.get("/find/{target}")
     def find(target: str):
-        v = locate(dbm.connect(), target)
-        cmp_ = ipinfo_comparison(v.get("ip"))
-        if cmp_:
-            v["ipinfo_says"] = cmp_
-        return v
+        return live.find_one(dbm.connect(), target)
 
     @app.get("/explain/{hostname}")
     def explain(hostname: str, ip: str | None = None):

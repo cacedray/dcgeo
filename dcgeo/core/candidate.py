@@ -7,7 +7,7 @@ and I trust that suggestion THIS much."
     country ISO alpha-2 country code, upper-case ("" if unknown)
     lat/lon coordinates if the evidence has them (else None)
     source  which kind of evidence produced it, e.g. "ixp", "dns_airport",
-            "dns_clli", "operator_rule", "neighbor" (see config.PRIORS)
+            "dns_clli", "dialect_rule", "neighbor" (see config.PRIORS)
     weight  how reliable this kind of evidence is on its own, 0..1
             (the prior from config.PRIORS, sometimes overridden per row)
     detail  human-readable note for the evidence trail, e.g. the matched

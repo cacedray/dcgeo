@@ -1,19 +1,14 @@
-"""learn/ — LEARNED PER-OPERATOR NAMING KNOWLEDGE.
+"""learn/ — WHAT THE ENGINE TEACHES ITSELF.
 
-Operators name their routers consistently inside their own domain, but every
-operator invents its own convention. This package learns those conventions
-from the corpus:
-
-    rules.py      one geo rule per operator: "the place hint lives in the
-                  part this regex captures and is of this type". Proposed by
-                  the algorithmic miner or an LLM, ALWAYS validated against
-                  anchored hosts before being stored. The model proposes;
-                  the data decides.
-    templates.py  the SHAPE of each operator's names (digits -> '#'), e.g.
-                  "ae-#-#.ear#.amsterdam#" — pure structure, no anchors
-                  needed. Feeds the `operator` card and gives LLM proposers
-                  cheap context.
-    llm.py        the proposers: Claude (Anthropic API) and a local model
-                  via Ollama (free, offline). Both emit the same shape and
-                  go through the same validation.
+    dialect.py         per-operator dialects: "on THIS operator, THIS token
+                       means THIS city" (`kas` -> Kassel on unity-media.net),
+                       mined from generation-0 locks only — never from the
+                       comparator, never from inherited cities — and gated
+                       by support, purity and holdout-on-locks accuracy
+    dialect_frozen.py  the seed rules that ride above the table
+    poison_frozen.py   the measured poison-token list (gazetteer readings
+                       that are systematically wrong), loaded per DB
+    templates.py       the SHAPE of each operator's names (digits -> '#'),
+                       e.g. "ae-#-#.ear#.amsterdam#" — feeds the `operator`
+                       card
 """

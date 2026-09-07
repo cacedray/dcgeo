@@ -24,9 +24,9 @@ queryable one; `find` renders the same row the batch wrote.
 Variable-length material (candidate lists, evidence units, passes,
 dialect hits, facility signals) lives in JSON columns so the fixed
 columns stay flat. Column names and codes are frozen in
-DECISION_TABLE.md (generated from COLUMNS below — tests/test_v2 keeps the
-two in step): adding a column is a documented change, renaming one is
-not allowed.
+dcgeo/DECISION_TABLE.md (generated from COLUMNS below — tests/test_engine
+keeps the two in step): adding a column is a documented change, renaming
+one is not allowed.
 """
 from __future__ import annotations
 
@@ -37,16 +37,15 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from dcgeo.hostname import places, tokenize
-from dcgeo.hostname.domains import registered_domain
-from dcgeo.locate.verdict import city_coords
-from dcgeo.report import grade
-from dcgeo.report.text import haversine_km
-from dcgeo.store import db as dbm
+from ..core import config
+from ..hostname import places, tokenize
+from ..hostname.domains import registered_domain
+from ..locate.verdict import city_coords
+from ..report import grade
+from ..report.text import haversine_km
+from ..store import db as dbm
 
-from . import config
-
-OUT_DIR = config.REPORTS.parent / "decisions"
+OUT_DIR = config.DECISIONS
 
 GROUPS = {
     "A": "identity + instruments (pass 0, reverse-DNS)",
@@ -128,7 +127,7 @@ COLUMNS = [
     ("F", "cc", "TEXT", "the run's country claim"),
     ("F", "lat", "REAL", "claim coordinates (the lock's when locked)"),
     ("F", "lon", "REAL", ""),
-    ("F", "p", "REAL", "raw fused probability (no calibration exists in v2)"),
+    ("F", "p", "REAL", "raw fused probability (no calibration exists)"),
     ("F", "granularity", "TEXT", "city / metro / region / country"),
     ("F", "radius_km", "REAL", "the claim's radius as the fuser states it"),
     ("F", "sources", "TEXT", "evidence sources behind the claim, '+'-joined"),
@@ -324,7 +323,7 @@ class DecisionTable:
         """Tokenize every hostname once (group A token columns), record
         which stored dialect rules fired on it (D) and, for gen-0 teach
         locks, which of its tokens support a stored rule."""
-        from . import dialect as dialectmod
+        from ..learn import dialect as dialectmod
         blocked = places.blocked_tokens(conn)
         stored: dict = defaultdict(set)
         for r in conn.execute("SELECT operator, token FROM dialect_rule"):
@@ -810,7 +809,7 @@ def render_summary(s: dict) -> str:
     return "\n".join(L)
 
 
-DOC_PATH = Path(__file__).with_name("DECISION_TABLE.md")
+DOC_PATH = Path(__file__).resolve().parents[1] / "DECISION_TABLE.md"
 
 
 def write_doc(path: Path | None = None) -> Path:
@@ -825,16 +824,17 @@ def markdown() -> str:
     """DECISION_TABLE.md — generated from COLUMNS so the doc cannot drift."""
     L = ["# The decision table", "",
          "One row per unique public hop IP of a run. Written by "
-         "`v2dcgeo/decision.py` at the end of `indrun` / `run` into the run "
-         "DB (table `decision`, keyed `run_id, ip`) and exported as plain CSV "
-         "to `dcgeo/out/decisions/<run_id>.csv` (sorted by IP, `csv.writer`, "
-         "gitignored, regenerable with `python -m v2dcgeo --db <db> decisions "
-         "--export`) with `<run_id>.manifest.json` beside it.", "",
+         "`dcgeo/pipeline/decision.py` at the end of `indrun` / `run` into "
+         "the run DB (table `decision`, keyed `run_id, ip`) and exported as "
+         "plain CSV to `dcgeo/out/decisions/<run_id>.csv` (sorted by IP, "
+         "`csv.writer`, gitignored, regenerable with `python -m dcgeo --db "
+         "<db> decisions --export`) with `<run_id>.manifest.json` beside "
+         "it.", "",
          "Each stage fills only its own column group and never rewrites an "
          "earlier one. `find <ip>` renders the stored row. Empty cell = the "
          "stage had nothing to say (no hostname, no disk, never scored, ...). "
          "Adding a column is a documented change (edit `COLUMNS`, regenerate "
-         "this file with `python -m v2dcgeo decisions --doc`); renaming one "
+         "this file with `python -m dcgeo decisions --doc`); renaming one "
          "is not allowed.", "",
          f"{len(COLUMNS)} columns.", ""]
     for g, title in GROUPS.items():

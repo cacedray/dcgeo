@@ -53,4 +53,4 @@ full3k_v2_brain.db-*
 
 # decision tables (dcgeo/out/decisions/<run_id>.csv, ~240 MB per full dump,
 # + manifest) live under dcgeo/out/, which dcgeo/.gitignore ignores
-# wholesale; regenerate with: python -m v2dcgeo --db <db> decisions --export
+# wholesale; regenerate with: python -m dcgeo --db <db> decisions --export

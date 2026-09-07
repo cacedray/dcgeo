@@ -1,8 +1,8 @@
 # The decision table
 
-One row per unique public hop IP of a run. Written by `v2dcgeo/decision.py` at the end of `indrun` / `run` into the run DB (table `decision`, keyed `run_id, ip`) and exported as plain CSV to `dcgeo/out/decisions/<run_id>.csv` (sorted by IP, `csv.writer`, gitignored, regenerable with `python -m v2dcgeo --db <db> decisions --export`) with `<run_id>.manifest.json` beside it.
+One row per unique public hop IP of a run. Written by `dcgeo/pipeline/decision.py` at the end of `indrun` / `run` into the run DB (table `decision`, keyed `run_id, ip`) and exported as plain CSV to `dcgeo/out/decisions/<run_id>.csv` (sorted by IP, `csv.writer`, gitignored, regenerable with `python -m dcgeo --db <db> decisions --export`) with `<run_id>.manifest.json` beside it.
 
-Each stage fills only its own column group and never rewrites an earlier one. `find <ip>` renders the stored row. Empty cell = the stage had nothing to say (no hostname, no disk, never scored, ...). Adding a column is a documented change (edit `COLUMNS`, regenerate this file with `python -m v2dcgeo decisions --doc`); renaming one is not allowed.
+Each stage fills only its own column group and never rewrites an earlier one. `find <ip>` renders the stored row. Empty cell = the stage had nothing to say (no hostname, no disk, never scored, ...). Adding a column is a documented change (edit `COLUMNS`, regenerate this file with `python -m dcgeo decisions --doc`); renaming one is not allowed.
 
 89 columns.
 
@@ -96,7 +96,7 @@ Each stage fills only its own column group and never rewrites an earlier one. `f
 | `cc` | TEXT | the run's country claim |
 | `lat` | REAL | claim coordinates (the lock's when locked) |
 | `lon` | REAL |  |
-| `p` | REAL | raw fused probability (no calibration exists in v2) |
+| `p` | REAL | raw fused probability (no calibration exists) |
 | `granularity` | TEXT | city / metro / region / country |
 | `radius_km` | REAL | the claim's radius as the fuser states it |
 | `sources` | TEXT | evidence sources behind the claim, '+'-joined |

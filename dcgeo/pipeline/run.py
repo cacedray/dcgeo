@@ -1,22 +1,23 @@
-"""The v2 pipeline: dump in, lock funnel out — IPinfo enters only to grade.
+"""The pipeline: dump in, lock funnel + decision table out — IPinfo enters only to compare.
 
 Stages (both protocols share them; indrun.py wraps this with the
 fresh-world setup):
 
     1. pass 0     context parse + path-union graph + probe path disks
                   (instruments, no cities; no truth touches anything)
-    2. reverse-DNS  v1's zdns machinery with status + cache
+    2. reverse-DNS  zdns with status + cache (ingest/ptr.py)
     3. passes 1..N  the lock loop (lock.py): class+disk locks, dialect
                   mining from gen-0, G=1 inheritance — then a final
                   re-mine so the persisted lexicon includes late locks
     4. facility   rank PeeringDB buildings for confident gen-0 city locks
-                  (brand/IXP certainty gate unchanged from v1)
-    5. grade      truth DB opened NOW, not earlier: primary IPinfo tier
-                  over all verdicts AND over locks only, plus the
+                  (brand/IXP certainty gate)
+    5. compare    comparator DB opened NOW, not earlier: IPinfo tiers
+                  over all verdicts AND over locks only, the
                   IPinfo-independent IXP-LAN tier (dns side, no
-                  self-grading)
+                  self-grading), and the per-IP adjudication
+    6. decision   the table: one row per hop IP (pipeline/decision.py)
 
-The `run` protocol targets an EXISTING v2 DB: stored dialects apply as
+The `run` protocol targets an EXISTING DB: stored dialects apply as
 pass-1 evidence, this run's gen-0 locks extend the ledger, and the re-mine
 pools locks across every run in the DB — that is the flywheel.
 """
@@ -28,17 +29,17 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from dcgeo import __version__ as v1_version
-from dcgeo.hostname.domains import registered_domain
-from dcgeo.hostname.gazetteer import norm
-from dcgeo.ingest import atlas, dumps as dumpmod
-from dcgeo.locate import facility, scoring
-from dcgeo.locate.trace_batch import _slim
-from dcgeo.report import grade, text as t
-from dcgeo.store import truth as truthmod
-
-from . import (__version__, config, decision, dialect, dialect_frozen, lock,
-               pass0, store)
+from .. import __version__
+from ..core import config
+from ..hostname.domains import registered_domain
+from ..hostname.gazetteer import norm
+from ..ingest import atlas, dumps as dumpmod
+from ..learn import dialect, dialect_frozen
+from ..locate import facility, lock, scoring
+from ..locate.lock import _slim
+from ..report import grade, text as t
+from ..store import db as dbm, ledger as store, truth as truthmod
+from . import decision, pass0
 
 
 def _log(msg):
@@ -285,8 +286,8 @@ def pipeline(conn, db_path: Path, args, mode: str,
         "decisions": {k: v for k, v in dec.items() if k != "status"},
         "decision_status": dec["status"],
         "adjudication": dict(adjudication),
-        "engine": "v2", "mode": mode, "run_id": run_id,
-        "v2_version": __version__, "dcgeo_version": v1_version,
+        "engine": "dcgeo", "version": __version__, "mode": mode,
+        "run_id": run_id,
         "dump": Path(args.dump).name, "limit": limit,
         "context": p0.get("context"), "graph": p0.get("graph"),
         "probes": p0.get("probes"),
@@ -308,7 +309,7 @@ def pipeline(conn, db_path: Path, args, mode: str,
         "INSERT INTO run_log(started,finished,dump,args,report_path,summary,"
         "manifest) VALUES (?,?,?,?,?,?,?)",
         (started, time.strftime("%Y-%m-%dT%H:%M:%S"), Path(args.dump).name,
-         json.dumps({"engine": "v2", "mode": mode, "limit": limit}),
+         json.dumps({"engine": "dcgeo", "mode": mode, "limit": limit}),
          summary["report_path"], json.dumps(summary["headline"], default=str),
          json.dumps(manifest, default=str)))
     conn.commit()
@@ -322,7 +323,7 @@ def _report(conn, args, manifest, ips, resolved, host_by_ip, verdicts,
             locks, snapshots, tiers, fac_stats, appearances, started,
             stem, run_id, db_path) -> dict:
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    report_path = config.REPORTS / f"v2_{stem}_{stamp}.txt"
+    report_path = config.REPORTS / f"run_{stem}_{stamp}.txt"
     lines: list[str] = []
 
     def out(s=""):
@@ -336,10 +337,9 @@ def _report(conn, args, manifest, ips, resolved, host_by_ip, verdicts,
     occ_total = sum(appearances.values()) or None
     occ_lock = sum(appearances.get(ip, 0) for ip in locks)
 
-    out(t.title("v2dcgeo RUN REPORT — lock loop + dialects (bootstrap)"))
+    out(t.title("dcgeo RUN REPORT — lock loop + dialects"))
     out(t.kv("run", f"{run_id} · started {started}"))
-    out(t.kv("engine", f"v2 {manifest['v2_version']} on frozen dcgeo "
-             f"{manifest['dcgeo_version']}"))
+    out(t.kv("engine", f"dcgeo {manifest['version']}"))
     out(t.kv("mode", manifest["mode"] + (" — fresh world, mined dialects "
                                          "start EMPTY" if manifest["mode"] ==
                                          "indrun" else " — flywheel DB")))
@@ -467,7 +467,7 @@ def _report(conn, args, manifest, ips, resolved, host_by_ip, verdicts,
     out(t.rule())
 
     report_path.write_text("\n".join(lines), encoding="utf-8")
-    (config.REPORTS / "v2_latest.txt").write_text("\n".join(lines),
+    (config.REPORTS / "latest.txt").write_text("\n".join(lines),
                                                   encoding="utf-8")
     headline = {
         "run_id": run_id, "mode": manifest["mode"],
@@ -494,7 +494,7 @@ def _report(conn, args, manifest, ips, resolved, host_by_ip, verdicts,
 # ----------------------------------------------------------------------
 def run(args) -> None:
     db_path = Path(args.db) if args.db else config.DB_PATH
-    conn = store.connect(db_path)
+    conn = dbm.connect(db_path)
     if conn.execute("SELECT COUNT(*) c FROM gazetteer").fetchone()["c"] == 0:
         _log("=== 0. empty DB — building references (newest local dumps) ===")
         found_pdb = dumpmod.discover("peeringdb")

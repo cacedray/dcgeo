@@ -76,26 +76,9 @@ CREATE TABLE IF NOT EXISTS ixfac (
 );
 CREATE INDEX IF NOT EXISTS idx_ixfac_ix ON ixfac(ix_id);
 
--- REFERENCE: measured city-to-city RTT priors (archive/experiment/scripts/rtt_cities.py,
--- imported by `learn rtt`). Cities are stored normalized (gazetteer.norm),
--- pair rows keyed with cityA <= cityB. Used by the RTT consistency signal
--- and by `traceroute` to say "expected vs seen".
-CREATE TABLE IF NOT EXISTS city_rtt (
-    city_a  TEXT NOT NULL,
-    cc_a    TEXT NOT NULL,
-    city_b  TEXT NOT NULL,
-    cc_b    TEXT NOT NULL,
-    n       INTEGER,
-    dist_km REAL,
-    p10     REAL,
-    median  REAL,
-    p90     REAL,
-    PRIMARY KEY (city_a, cc_a, city_b, cc_b)
-);
-
 -- REFERENCE: BGP origin ASN per announced prefix (majority vote over a RIS
--- collector's peers; extracted from a bview by archive/experiment/scripts/bgp_origin.py,
--- imported by `learn bgp`). A bare IP's origin ASN -> netfac -> candidate
+-- collector's peers; extracted from a bview by `fetch bgp`, imported by a
+-- run's reference build). A bare IP's origin ASN -> netfac -> candidate
 -- buildings: the fac_bgp signal in locate/facility.py. agreement < 1.0
 -- flags MOAS/contested prefixes; the signal only trusts unanimous ones.
 CREATE TABLE IF NOT EXISTS prefix_origin (
@@ -123,52 +106,53 @@ CREATE TABLE IF NOT EXISTS gazetteer (
 );
 CREATE INDEX IF NOT EXISTS idx_gaz_token ON gazetteer(token);
 
--- TRUTH/ANCHOR: known location for an exact IP (seeded from IPinfo). Kept
--- separate from prefix_location so hundreds of thousands of exact points
--- stay an O(1) primary-key lookup and never slow the range scan down.
-CREATE TABLE IF NOT EXISTS ip_location (
-    ip         TEXT PRIMARY KEY,
-    version    INTEGER NOT NULL,
+-- LEARNED: per-operator dialect — "on this operator, this token means this
+-- city" (`kas` -> Kassel on unity-media.net). Mined by learn/dialect.py
+-- from generation-0 locks only, never from the comparator; holdout_* is the
+-- holdout-ON-LOCKS accuracy (deterministic supporter split).
+CREATE TABLE IF NOT EXISTS dialect_rule (
+    operator   TEXT NOT NULL,          -- registered domain
+    token      TEXT NOT NULL,
+    city       TEXT NOT NULL,
+    country    TEXT,
+    lat        REAL,
+    lon        REAL,
+    n          INTEGER,                -- distinct gen-0 lock IPs supporting
+    n_probes   INTEGER,                -- distinct probes among supporters
+    purity     REAL,                   -- top-city share among supporters
+    holdout_accuracy REAL,
+    holdout_n  INTEGER,
+    mined_run  TEXT,
+    created    TEXT,
+    PRIMARY KEY (operator, token)
+);
+
+-- THE LOCK LEDGER: one row per (run, ip) that locked — the pass, the
+-- generation (0 = class+disk or physics; 1 = inherited from a gen-0
+-- neighbor), and the class that made it eligible. Gen-1 rows and rows
+-- whose class is 'dialect_rule' NEVER feed dialect mining (no
+-- self-confirmation; inherited verdicts are output, never input).
+CREATE TABLE IF NOT EXISTS lock (
+    run_id     TEXT NOT NULL,
+    ip         TEXT NOT NULL,
+    pass       INTEGER NOT NULL,
+    generation INTEGER NOT NULL DEFAULT 0,
+    class      TEXT,                   -- ixp / dns_airport / ... / disk / neighbor
     city       TEXT,
     country    TEXT,
     lat        REAL,
     lon        REAL,
-    source     TEXT,
-    confidence REAL DEFAULT 0.85
-);
-
--- TRUTH/ANCHOR: known location for an IP RANGE (IPinfo CIDRs, learned prefixes).
-CREATE TABLE IF NOT EXISTS prefix_location (
-    start      BLOB NOT NULL,
-    end        BLOB NOT NULL,
-    version    INTEGER NOT NULL,
-    prefixlen  INTEGER NOT NULL,
-    city       TEXT,
-    country    TEXT,
-    lat        REAL,
-    lon        REAL,
-    source     TEXT,
-    confidence REAL DEFAULT 0.85
-);
-CREATE INDEX IF NOT EXISTS idx_ploc ON prefix_location(version, start);
-
--- LEARNED: one naming rule per operator domain — "the geo hint lives in the
--- part this regex captures, and it is of this type". Mined by learn/rules.py
--- (algorithmic or LLM-proposed), validated against anchors before storing.
-CREATE TABLE IF NOT EXISTS operator_rule (
-    domain    TEXT NOT NULL,        -- registered domain, e.g. level3.net
-    regex     TEXT NOT NULL,        -- must capture a named group (?P<geo>...)
-    field     INTEGER,              -- label index the hint lives in (0 = leftmost)
-    hint_type TEXT,                 -- clli / iata / metro / region / city / ...
-    accuracy  REAL,                 -- share of anchored hosts the rule reproduced
-    samples   INTEGER,              -- how many anchored hosts it was checked on
-    created   TEXT,
-    PRIMARY KEY (domain, regex)
-);
+    p          REAL,
+    sources    TEXT,
+    token      TEXT,                   -- the class evidence's hostname token
+    detail     TEXT,
+    PRIMARY KEY (run_id, ip)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_lock_gen ON lock(generation);
 
 -- LEARNED: how each operator STRUCTURES its hostnames — digit runs replaced
 -- by '#', e.g. "ae-#-#.ear#.amsterdam#". Mined by learn/templates.py; feeds
--- the `operator` command and gives the LLM proposer cheap context.
+-- the `operator` card.
 CREATE TABLE IF NOT EXISTS naming_template (
     domain   TEXT NOT NULL,
     template TEXT NOT NULL,
@@ -243,19 +227,9 @@ CREATE TABLE IF NOT EXISTS node (
     last_seen       TEXT
 ) WITHOUT ROWID;
 
--- LEARNED (M4 leakage rule): which anchor IPs each operator rule was
--- mined/validated on — grading excludes them from rule-bearing combos,
--- and a rule may never grade the epoch it was mined on.
-CREATE TABLE IF NOT EXISTS rule_anchor (
-    domain TEXT NOT NULL,
-    ip     TEXT NOT NULL,
-    epoch  TEXT,
-    PRIMARY KEY (domain, ip)
-) WITHOUT ROWID;
-
--- LEARNED (M4 measured poison kill): gazetteer tokens whose verdicts
--- systematically contradict co-hostname anchors ("fab" -> Farnborough
--- class). Written by learn/poison.py, consulted by hostname/places.py.
+-- FROZEN (measured poison kill): gazetteer tokens whose verdicts
+-- systematically contradicted co-hostname anchors ("fab" -> Farnborough
+-- class). Loaded from learn/poison_frozen.py, consulted by hostname/places.py.
 CREATE TABLE IF NOT EXISTS token_block (
     token      TEXT PRIMARY KEY,
     wrong_rate REAL,
