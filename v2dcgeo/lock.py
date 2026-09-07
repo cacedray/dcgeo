@@ -163,32 +163,40 @@ CITY_GRANULAR = {"dns_city", "dns_airport", "dns_clli", "dns_locode",
                  "dialect_rule", "ixp"}
 
 
-def lock_check(conn, v: dict, cands: list, disk, hostname: str | None,
-               T: float, pass_no: int) -> dict | None:
-    """Apply the three gates to one fused verdict. Returns the lock row
-    (gen 0) or None. The DISK gate is absolute: no disk, no lock."""
-    if not v.get("located") or not v.get("city") or disk is None:
-        return None
+def lock_decide(conn, v: dict, cands: list, disk, hostname: str | None,
+                T: float, pass_no: int) -> tuple[dict | None, list[str]]:
+    """Apply the three gates to one fused verdict. Returns (lock row or
+    None, refusal codes) — the codes are what the decision table records
+    (decision.REFUSAL_CODES), empty when the IP locked. The DISK gate is
+    absolute: no disk, no lock."""
+    if not v.get("located") or not v.get("city"):
+        return None, ["no-verdict"]
+    if disk is None:
+        return None, ["no-disk"]
     coord = ((v["lat"], v["lon"]) if v.get("lat") is not None
              else city_coords(conn, v["city"], v["country"]))
     if not _in_disk(coord, disk):
-        return None
+        return None, ["outside-disk"]
 
     group = _winning_group(conn, v, cands)
     hints = country_hints(hostname)
     eligible = None
+    why: list[str] = []
     for c in sorted(group, key=lambda c: -c.weight):
         if c.source not in config.LOCK_CLASSES or c.weight <= 0:
             continue
         if not _in_disk(_coords(conn, c), disk):
+            why.append("class-outside-disk")
             continue
         if c.source == "dns_city" and not _full_city(c.token, c.city):
+            why.append("city-fragment")
             continue
         if c.source == "dns_airport":
             corro = (c.country and c.country in hints) or any(
                 o is not c and o.source in CITY_GRANULAR
                 and o.token and o.token != c.token for o in group)
             if not corro:
+                why.append("airport-no-corroboration")
                 continue
         eligible = c
         break
@@ -198,7 +206,8 @@ def lock_check(conn, v: dict, cands: list, disk, hostname: str | None,
                 "city": v["city"], "country": v["country"],
                 "lat": coord[0], "lon": coord[1], "p": v["probability"],
                 "sources": v.get("sources", ()), "token": eligible.token,
-                "detail": eligible.detail}
+                "detail": eligible.detail}, []
+    why.append("below-T" if eligible is not None else "no-class")
     # physics-only lock: a tight sound disk names the place by itself
     if disk[2] <= config.DISK_LOCK_KM \
             and any(c.source == "disk" and c.weight > 0 for c in group):
@@ -206,8 +215,14 @@ def lock_check(conn, v: dict, cands: list, disk, hostname: str | None,
                 "city": v["city"], "country": v["country"],
                 "lat": coord[0], "lon": coord[1], "p": v["probability"],
                 "sources": v.get("sources", ()), "token": "",
-                "detail": f"sound disk r={disk[2]:.0f} km"}
-    return None
+                "detail": f"sound disk r={disk[2]:.0f} km"}, []
+    return None, list(dict.fromkeys(why))
+
+
+def lock_check(conn, v: dict, cands: list, disk, hostname: str | None,
+               T: float, pass_no: int) -> dict | None:
+    """The lock row (gen 0) or None — lock_decide without the reasons."""
+    return lock_decide(conn, v, cands, disk, hostname, T, pass_no)[0]
 
 
 # ----------------------------------------------------------------------
@@ -215,9 +230,10 @@ def lock_check(conn, v: dict, cands: list, disk, hostname: str | None,
 # ----------------------------------------------------------------------
 def score_ips(conn, ips, host_by_ip: dict, dialects: dict | None,
               T: float, pass_no: int, verdicts: dict, locks: dict,
-              log_every: int = 200_000) -> int:
+              log_every: int = 200_000, table=None) -> int:
     """Fuse + lock-check every IP in `ips` (skipping already-locked ones).
-    Updates verdicts/locks in place; returns how many new locks."""
+    Updates verdicts/locks in place; returns how many new locks. `table`
+    (decision.DecisionTable) records every fusion and every refusal."""
     new = 0
     t0 = time.monotonic()
     for i, ip in enumerate(ips):
@@ -233,7 +249,9 @@ def score_ips(conn, ips, host_by_ip: dict, dialects: dict | None,
         v = scoring.fuse(cands, disk=disk)
         if v["located"]:
             verdicts[ip] = _slim(v)
-        L = lock_check(conn, v, cands, disk, host, T, pass_no)
+        L, why = lock_decide(conn, v, cands, disk, host, T, pass_no)
+        if table is not None:
+            table.scored(ip, pass_no, T, cands, v, disk, L, why)
         if L:
             locks[ip] = L
             new += 1
@@ -251,17 +269,20 @@ def anchor_map(locks: dict) -> dict:
 
 def inherit_pass(conn, host_by_ip: dict, dialects: dict | None,
                  verdicts: dict, locks: dict, T: float,
-                 pass_no: int) -> tuple[int, int]:
+                 pass_no: int, table=None) -> tuple[int, int]:
     """G=1: offer each unlocked IP adjacent to exactly ONE distinct gen-0
     anchor city (within the measured delta budget) that city as a weak
     candidate; lock as generation 1 only when the fused verdict AGREES with
     the inherited city, clears T, and sits inside the hop's own disk.
-    Returns (new gen-1 locks, ambiguity flags)."""
+    Returns (new gen-1 locks, ambiguity flags). `table` records what the
+    graph offered every adjacent IP and how each attempt ended."""
     anchors = anchor_map(locks)
     neigh = neighbor_pass(conn, anchors)
     new = ambiguous = 0
     flags = []
     for ip, info in neigh.items():
+        if table is not None:
+            table.neighbors(ip, info["n_cities_any"], len(info["cities"]))
         if ip in locks:
             continue
         if info["n_cities_any"] >= 2:
@@ -281,20 +302,36 @@ def inherit_pass(conn, host_by_ip: dict, dialects: dict | None,
         v = scoring.fuse(cands, disk=disk)
         if v["located"]:
             verdicts[ip] = _slim(v)
-        if disk is None or not v["located"] or not v.get("city") \
-                or not city_match(v["city"], city) \
-                or v["probability"] < T:
-            continue
-        vc = ((v["lat"], v["lon"]) if v.get("lat") is not None
-              else city_coords(conn, v["city"], v["country"]))
-        if not _in_disk(vc, disk):
-            continue
-        locks[ip] = {"pass": pass_no, "generation": 1, "class": "neighbor",
+        L = None
+        why = None
+        if disk is None:
+            why = "no-disk"
+        elif not v["located"] or not v.get("city"):
+            why = "not-located"
+        elif not city_match(v["city"], city):
+            why = "disagrees"
+        elif v["probability"] < T:
+            why = "below-T"
+        else:
+            vc = ((v["lat"], v["lon"]) if v.get("lat") is not None
+                  else city_coords(conn, v["city"], v["country"]))
+            if not _in_disk(vc, disk):
+                why = "outside-disk"
+            else:
+                L = {"pass": pass_no, "generation": 1, "class": "neighbor",
                      "city": v["city"], "country": v["country"],
                      "lat": vc[0], "lon": vc[1], "p": v["probability"],
                      "sources": v.get("sources", ()), "token": "",
                      "detail": f"G=1 from gen-0 anchor {city} "
                                f"Δ{delta:.2f} ms × {n_obs}"}
+        if table is not None:
+            table.inherited(ip, city, cc, delta, n_obs,
+                            "locked" if L else why)
+            table.scored(ip, pass_no, T, cands, v, disk, L,
+                         [] if L else [why], kind="inherit")
+        if L is None:
+            continue
+        locks[ip] = L
         new += 1
     if flags:
         conn.executemany(
@@ -310,11 +347,13 @@ def t_for(pass_no: int) -> float:
     return sched[min(pass_no - 1, len(sched) - 1)]
 
 
-def run_passes(conn, ips, host_by_ip: dict, run_id: str) -> tuple[dict, dict, list]:
+def run_passes(conn, ips, host_by_ip: dict, run_id: str,
+               table=None) -> tuple[dict, dict, list]:
     """The whole lock loop: pass 1 (class+disk, stored dialects active if
     the DB has any) -> mine dialects from gen-0 locks -> passes 2..N with
     the grown lexicon + G=1 inheritance, until new locks flatten. Returns
-    (locks, verdicts, per-pass snapshots)."""
+    (locks, verdicts, per-pass snapshots). `table` is the decision table
+    recorder (decision.DecisionTable) or None."""
     ips = sorted(ips)
     locks: dict = {}
     verdicts: dict = {}
@@ -326,7 +365,7 @@ def run_passes(conn, ips, host_by_ip: dict, run_id: str) -> tuple[dict, dict, li
              f"{len(dialects):,} operators")
 
     new = score_ips(conn, ips, host_by_ip, dialects, t_for(1), 1,
-                    verdicts, locks)
+                    verdicts, locks, table=table)
     snapshots.append(_snapshot(1, t_for(1), new, 0, locks))
 
     mined = dialect.mine(conn, locks, host_by_ip, run_id)
@@ -346,9 +385,9 @@ def run_passes(conn, ips, host_by_ip: dict, run_id: str) -> tuple[dict, dict, li
                          or (T < prev_T and ip in verdicts
                              and T <= verdicts[ip]["p"] < prev_T))]
         new = score_ips(conn, affected, host_by_ip, dialects, T,
-                        pass_no, verdicts, locks, log_every=0)
+                        pass_no, verdicts, locks, log_every=0, table=table)
         n1, _amb = inherit_pass(conn, host_by_ip, dialects, verdicts,
-                                locks, T, pass_no)
+                                locks, T, pass_no, table=table)
         snapshots.append(_snapshot(pass_no, T, new, n1, locks))
         if new + n1 < max(1, int(config.STOP_FRAC * len(locks))):
             break

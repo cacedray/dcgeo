@@ -127,6 +127,38 @@ def cmd_dialects(args) -> None:
     print(json.dumps(rows, indent=2, ensure_ascii=False))
 
 
+def cmd_decisions(args) -> None:
+    """The per-IP decision table of a stored run: the funnel as group-bys
+    over the table alone, the column reference, or a CSV re-export."""
+    from . import decision, store
+    if args.doc:
+        print(f"wrote {decision.write_doc()}", file=sys.stderr)
+        return
+    if args.columns:
+        for g, n, typ, meaning in decision.COLUMNS:
+            print(f"{g}  {n:<24} {typ:<8} {meaning}")
+        return
+    conn = store.connect(args.db)
+    run_id = args.run or decision.latest_run(conn)
+    if not run_id:
+        raise SystemExit("no decision table in this DB yet — indrun/run "
+                         "writes one at the end of the pipeline")
+    if args.run and args.run not in decision.runs(conn):
+        raise SystemExit(f"run {args.run} not in this DB; runs: "
+                         f"{', '.join(decision.runs(conn))}")
+    if args.export is not None:
+        path = (decision.OUT_DIR / f"{run_id}.csv" if args.export is True
+                else Path(args.export))
+        n = decision.export(conn, run_id, path)
+        print(f"{n:,} rows -> {path}", file=sys.stderr)
+        return
+    s = decision.summary(conn, run_id)
+    if args.json:
+        print(json.dumps(s, indent=2, ensure_ascii=False))
+    else:
+        print(decision.render_summary(s))
+
+
 def main(argv=None) -> None:
     for s in (sys.stdout, sys.stderr):
         try:
@@ -220,6 +252,22 @@ def main(argv=None) -> None:
     st = sub.add_parser("stats", help="v2 corpus + lock ledger statistics")
     st.add_argument("--top", type=int, default=15)
 
+    dc = sub.add_parser("decisions", help="the per-IP decision table of a "
+                                          "run: funnel group-bys, column "
+                                          "reference, CSV re-export")
+    dc.add_argument("--run", default=None,
+                    help="run_id inside the DB (default: newest)")
+    dc.add_argument("--export", nargs="?", const=True, default=None,
+                    help="re-export the CSV (optional path; default "
+                         "dcgeo/out/decisions/<run_id>.csv)")
+    dc.add_argument("--columns", action="store_true",
+                    help="print the column reference and exit")
+    dc.add_argument("--doc", action="store_true",
+                    help="regenerate v2dcgeo/DECISION_TABLE.md from the "
+                         "column list and exit")
+    dc.add_argument("--json", action="store_true",
+                    help="summary as JSON instead of text")
+
     args = ap.parse_args(argv)
     if args.cmd == "info":
         cmd_info(args)
@@ -229,6 +277,8 @@ def main(argv=None) -> None:
         cmd_stats(args)
     elif args.cmd == "dialects":
         cmd_dialects(args)
+    elif args.cmd == "decisions":
+        cmd_decisions(args)
     elif args.cmd == "indrun":
         from . import indrun
         indrun.run(args)

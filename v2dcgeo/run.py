@@ -37,7 +37,8 @@ from dcgeo.locate.trace_batch import _slim
 from dcgeo.report import grade, text as t
 from dcgeo.store import truth as truthmod
 
-from . import __version__, config, dialect, dialect_frozen, lock, pass0, store
+from . import (__version__, config, decision, dialect, dialect_frozen, lock,
+               pass0, store)
 
 
 def _log(msg):
@@ -56,11 +57,12 @@ def _utf8_stdio():
 # stage 4: facilities for confident gen-0 city locks
 # ----------------------------------------------------------------------
 def facility_stage(conn, locks: dict, host_by_ip: dict,
-                   min_p: float = 0.7) -> dict:
+                   min_p: float = 0.7, table=None) -> dict:
     """Rank buildings for gen-0 locks at/above min_p. City rows come from a
     prebuilt exact-norm index (the census pattern) — a lock city PeeringDB
     spells differently counts as 'no listing' here; this is a summary
-    statistic, not the certainty gate."""
+    statistic, not the certainty gate. `table` records every rank result
+    (decision group G)."""
     t0 = time.monotonic()
     facs_by_city = defaultdict(list)
     for f in conn.execute("SELECT fac_id, name, city, country, lat, lon, "
@@ -79,6 +81,8 @@ def facility_stage(conn, locks: dict, host_by_ip: dict,
         facs = facs_by_city.get((norm(L["city"]), (L["country"] or "").upper()))
         if not facs:
             stats["no_listing"] += 1
+            if table is not None:
+                table.facility(ip, None)
             continue
         host = host_by_ip.get(ip)
         dom = registered_domain(host) if host else ""
@@ -86,6 +90,8 @@ def facility_stage(conn, locks: dict, host_by_ip: dict,
             asns_by_dom[dom] = facility.domain_asns(conn, host or "")
         r = facility.rank(conn, L["city"], L["country"], hostname=host,
                           ip=ip, asns=asns_by_dom[dom], facs=facs)
+        if table is not None:
+            table.facility(ip, r)
         if r["certain"]:
             stats["certain"] += 1
             if len(certain_examples) < 5:
@@ -191,6 +197,9 @@ def pipeline(conn, db_path: Path, args, mode: str,
     ips_set, n_traces = atlas.unique_hop_ips(args.dump, limit)
     ips = sorted(ips_set)
     timings["pass0"] = time.monotonic() - t0
+    # the decision table: one row per unique hop IP, every stage from here
+    # on records what it did with the IP (decision.py)
+    table = decision.DecisionTable(run_id, ips)
 
     # ---------------- 2. reverse DNS -----------------------------------
     _log("=== 2. reverse-DNS (zdns, status recorded) ===")
@@ -198,6 +207,7 @@ def pipeline(conn, db_path: Path, args, mode: str,
     host_by_ip, status_by_ip, resolver_stats, cache_note = pass0.resolve(
         conn, ips, stem, limit, getattr(args, "fresh", False))
     resolved = sum(1 for ip in ips if host_by_ip.get(ip))
+    table.resolved(host_by_ip, status_by_ip, resolver_stats)
     timings["resolve"] = time.monotonic() - t0
     _log(f"    {resolved:,}/{len(ips):,} hop IPs have a PTR "
          f"({cache_note}, {t.fmt_dur(timings['resolve'])})")
@@ -211,11 +221,12 @@ def pipeline(conn, db_path: Path, args, mode: str,
     _log("=== 3. passes 1..N — lock loop + dialect write-back ===")
     t0 = time.monotonic()
     locks, verdicts, snapshots = lock.run_passes(conn, ips, host_by_ip,
-                                                 run_id)
+                                                 run_id, table=table)
     store.write_locks(conn, run_id, locks)
     remine = dialect.mine(conn, locks, host_by_ip, run_id)
     _log(f"    final re-mine over the full ledger: {remine['stored']:,} "
          f"dialect rules persisted ({remine['teach_locks']:,} teach locks)")
+    table.dialects(conn, dialect.load(conn), locks)
     timings["lock"] = time.monotonic() - t0
 
     # ---------------- 4. facilities ------------------------------------
@@ -224,7 +235,8 @@ def pipeline(conn, db_path: Path, args, mode: str,
         _log("=== 4. facility rank on confident gen-0 city locks ===")
         t0 = time.monotonic()
         fac_stats = facility_stage(conn, locks, host_by_ip,
-                                   min_p=getattr(args, "fac_min_p", 0.7))
+                                   min_p=getattr(args, "fac_min_p", 0.7),
+                                   table=table)
         timings["facility"] = time.monotonic() - t0
 
     # ---------------- 5. grade -----------------------------------------
@@ -245,10 +257,34 @@ def pipeline(conn, db_path: Path, args, mode: str,
         dns_only, ixp_map = ixp_side
         tiers["ixp-LAN (ipinfo-independent, dns side)"] = grade.grade_tier(
             conn, dns_only, ixp_map, host_by_ip, appearances=appearances)
+    # the comparison columns of the decision table: IPinfo's claim next to
+    # ours, agreement at the claim's level, and who fits the disk
+    bulk_flagged, _cells = grade.bulk_default_ips(truth_map, host_by_ip,
+                                                  verdicts)
+    adjudication = table.compare(conn, epoch, truth_map, verdicts,
+                                 bulk_flagged)
+    _log("    adjudication: " + " · ".join(f"{k} {v:,}" for k, v in
+                                           adjudication.most_common()))
     timings["grade"] = time.monotonic() - t0
+
+    # ---------------- 6. the decision table ----------------------------
+    _log("=== 6. decision table — one row per hop IP ===")
+    t0 = time.monotonic()
+    dec = table.write(conn, verdicts, locks, manifest={
+        "mode": mode, "dump": Path(args.dump).name, "limit": limit,
+        "resolution": cache_note, "truth_epoch": epoch,
+        "truth_note": truth_note, "indrun_inputs": indrun_inputs})
+    timings["decisions"] = time.monotonic() - t0
+    _log(f"    {dec['rows']:,} rows × {dec['columns']} columns -> "
+         f"{dec['csv']} ({dec['seconds']}s) · status: "
+         + " · ".join(f"{k} {v:,}" for k, v in
+                      sorted(dec["status"].items(), key=lambda kv: -kv[1])))
 
     # ---------------- report -------------------------------------------
     manifest = {
+        "decisions": {k: v for k, v in dec.items() if k != "status"},
+        "decision_status": dec["status"],
+        "adjudication": dict(adjudication),
         "engine": "v2", "mode": mode, "run_id": run_id,
         "v2_version": __version__, "dcgeo_version": v1_version,
         "dump": Path(args.dump).name, "limit": limit,
@@ -409,9 +445,24 @@ def _report(conn, args, manifest, ips, resolved, host_by_ip, verdicts,
                         headers=("evidence combo", "n", "claimed", "exact",
                                  "gap")))
 
-    out(t.section("6. FILES"))
+    dec = manifest.get("decisions") or {}
+    if dec:
+        out(t.section("6. DECISION TABLE (one row per hop IP)"))
+        out(t.kv("rows × columns", f"{dec['rows']:,} × {dec['columns']}"))
+        st = manifest.get("decision_status") or {}
+        out(t.kv("status", " · ".join(f"{k} {v:,}" for k, v in
+                                      sorted(st.items(), key=lambda kv: -kv[1]))))
+        adj = manifest.get("adjudication") or {}
+        out(t.kv("vs IPinfo", " · ".join(f"{k} {v:,}" for k, v in
+                                         sorted(adj.items(),
+                                                key=lambda kv: -kv[1]))))
+
+    out(t.section("7. FILES"))
     out(t.kv("this report", report_path))
     out(t.kv("state db", db_path))
+    if dec:
+        out(t.kv("decisions", dec["csv"]))
+        out(t.kv("  manifest", dec["manifest"]))
     out("")
     out(t.rule())
 
@@ -427,6 +478,9 @@ def _report(conn, args, manifest, ips, resolved, host_by_ip, verdicts,
         "facilities": {k: v for k, v in (fac_stats or {}).items()
                        if k != "certain_examples"},
         "tiers": {name: grade.strip_rows(tier) for name, tier in tiers.items()},
+        "decisions": manifest.get("decisions"),
+        "decision_status": manifest.get("decision_status"),
+        "adjudication": manifest.get("adjudication"),
     }
     report_path.with_suffix(".json").write_text(
         json.dumps({"manifest": manifest, "summary": headline}, indent=2,

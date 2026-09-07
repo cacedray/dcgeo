@@ -39,6 +39,35 @@ parse (dcgeo-parse context)          v1 machinery, unchanged
               gate unchanged)
   └─ grade    truth DB opened NOW: IPinfo tiers (all verdicts + LOCKS
               only) and the IPinfo-independent IXP-LAN dns-side tier
+  └─ decision one row per unique hop IP with everything the run did to
+              it — table `decision` in the run DB + dcgeo/out/decisions/
+              <run_id>.csv (see DECISION_TABLE.md)
+```
+
+## The decision table
+
+Every stage records what it did with every IP into one recorder
+(`decision.py`); at the end the run writes it once, as table `decision`
+(keyed `run_id, ip`) and as plain CSV, one row per unique public hop IP,
+sorted by IP: `dcgeo/out/decisions/<run_id>.csv` (+ `<run_id>.manifest.json`
+naming the inputs). Column groups: **A** identity + instruments (PTR
+status, tokens, IXP LAN, BGP origin, probe disk, anycast) · **B** the
+candidates and the fusion (every candidate with its in-disk flag, evidence
+units, top-3) · **C** the lock decision with the refusal codes of every
+pass · **D** dialect hits / taught tokens · **E** the G=1 inheritance
+attempt · **F** the verdict (status, city, p, granularity) · **G** the
+facility rank · **H** the IPinfo comparison, written last (`cmp_*`:
+agreement at the claim's level, distance, who lies inside the disk,
+adjudication). The full column reference with codes is
+`DECISION_TABLE.md`, generated from `decision.COLUMNS`
+(`python -m v2dcgeo decisions --doc`; a test fails when it is stale).
+
+```
+python -m v2dcgeo --db <run.db> decisions            # funnel as group-bys over the table
+python -m v2dcgeo --db <run.db> decisions --json     # same, machine-readable
+python -m v2dcgeo --db <run.db> decisions --export   # re-export the CSV
+python -m v2dcgeo --db <run.db> find 80.81.192.10    # includes the stored row ("decision")
+python -m v2dcgeo decisions --columns                # the column reference
 ```
 
 The deleted v1 |ΔRTT| distance veto stays deleted (25.4 % false-fire on true

@@ -31,7 +31,7 @@ from dcgeo.report import text as t
 from dcgeo.report.trace import _is_public, _parse_hop, _resolve_target as trace_target, _reverse_dns, _run_tracer
 from dcgeo.store import db as dbm
 
-from . import config, dialect, graph, lock, pass0, store
+from . import config, decision, dialect, graph, lock, pass0, store
 
 
 def _log(msg):
@@ -171,6 +171,12 @@ def cmd_find(conn, args) -> None:
         "dialects_for_operator": (dialects.get(registered_domain(host))
                                   if host else None),
     }
+    if ip:
+        # the row the batch run wrote for this IP (decision.py) — the same
+        # columns the CSV has, so live and batch cannot drift
+        stored = decision.fetch(conn, ip)
+        if stored:
+            out["decision"] = stored
     try:
         from dcgeo.interface.api import ipinfo_comparison
         cmp_ = ipinfo_comparison(ip, db_path=args.db)

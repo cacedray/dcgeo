@@ -50,3 +50,8 @@ compare_v2_scratch.db-*
 # v2 scratch brains from the house-3k full compare (600+ MB, regenerable)
 full3k_v2_brain.db
 full3k_v2_brain.db-*
+
+# decision tables: one row per hop IP per run, ~300 MB per full dump
+# (regenerable: python -m v2dcgeo --db <db> decisions --export); the small
+# manifest beside each CSV stays tracked
+dcgeo/out/decisions/*.csv
