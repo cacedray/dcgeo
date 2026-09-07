@@ -6,7 +6,7 @@ evidence on record, then a ranked guess at the BUILDING (PeeringDB
 facility). One SQLite state file per run; IPinfo is a comparator that is
 opened after prediction, never a signal.
 
-THE PIPELINE (pipeline/run.py):
+THE PIPELINE (run/stages.py):
 
     pass 0    instruments, no cities: the path-union graph, probe PATH
               DISKS (100 km/ms x min RTT around the probe), reverse-DNS
@@ -23,36 +23,54 @@ THE PIPELINE (pipeline/run.py):
     compare   IPinfo opened NOW: agreement at the claim's level and the
               physics adjudication (who lies inside the hop's disk)
     decision  ONE ROW PER HOP IP with every input and every intermediate
-              decision — table `decision` + out/decisions/<run>.csv
+              decision — table `decision` + output/decisions/<run>.csv
 
-THE MAP — where things happen:
+THE MAP — one folder per stage of that pipeline:
 
-    core/       config.py: every path and tunable, env-overridable;
-                candidate.py: the one data shape all signals emit;
-                reference.py: the published place tables (countries,
-                ISO 3166-2 subdivisions, IATA city codes, CLLI)
-    interface/  cli.py: every command; api.py: optional HTTP wrapper
-    store/      db.py + schema.sql (state), graph.py (the adjacency store
-                + live merge), ledger.py (locks, references),
-                truth.py (the SEPARATE comparator DB)
-    ingest/     dump discovery, Atlas CONTEXT files, zdns reverse-DNS
-                with the status cache, PeeringDB, IPinfo -> comparator,
-                RIPE probe coordinates, BGP origins, fetchers
-    hostname/   tokenizer, gazetteer, code decoders, operator extraction,
-                `explain`
-    learn/      dialect.py (the mined lexicon) + frozen seed and poison
-                lists, naming templates
-    locate/     signals -> scoring (fusion) -> lock.py (the gates, the
-                pass loop) -> facility.py; live.py: `find` + `traceroute`
-    pipeline/   pass0, run (the stages), indrun (fresh world),
-                decision (the per-IP table)
-    report/     grade (comparison primitives), info, stats, operator
-                card, text formatting, live-trace plumbing
-    remote/     the vantage-point measurement script
+    prerun/     STAGE 1, before any traceroute: the STATIC truths the world
+                publishes about itself. build.py derives the place tables
+                (GeoNames, UN/LOCODE, OpenTravelData) and tables.py reads
+                them; peeringdb.py the buildings and exchange LANs, bgp.py
+                prefix -> origin ASN, probes.py where the probes stand.
+    collect/    STAGE 2: the measurements come in. dumps.py finds them,
+                fetch.py downloads them, atlas.py parses a RIPE Atlas dump
+                into CONTEXT files, ptr.py resolves the names (zdns).
+                A second arm (CAIDA, M-Lab) joins atlas.py here.
+    run/        STAGE 3, the engine: pass0 (instruments) -> signals ->
+                scoring (fusion) -> lock.py (the gates, the pass loop) ->
+                dialect.py (what it teaches itself) -> facility.py (the
+                building) -> decision.py (the per-IP table). stages.py is
+                the sequence; indrun.py runs it in a fresh world;
+                geometry.py holds the disks and city coordinates.
+    compare/    the comparator, opened only AFTER the run has predicted:
+                ipinfo.py loads it, truth.py is its SEPARATE database,
+                grade.py scores a claim against it. Nothing that DECIDES
+                can reach it: signals, scoring, lock, dialect, facility,
+                geometry and pass0 have no import path here, not even a
+                transitive one. Only stages.py (which sequences the compare
+                stage) and decision.py (which records its outcome) do.
+    ask/        STAGE 4, questions: cli.py (every command) and api.py,
+                lookup.py (one IP -> a verdict), live.py (`find`,
+                `traceroute`), explain.py (a hostname, label by label),
+                info / stats / operator.
+
+    hostname/   the naming vocabulary the run applies: tokenizer,
+                gazetteer, code decoders, operator extraction, templates
+    core/       what everything shares: config.py (every path and tunable,
+                env-overridable), candidate.py (the one data shape all
+                signals emit), text.py (one output style)
+    store/      what dcgeo remembers: db.py + schema.sql, graph.py (the
+                adjacency store + live merge), ledger.py (locks, refs)
+
+    input/      not code: what the world gave us (dated dumps, raw
+                reference downloads) — re-downloadable, gitignored
+    output/     not code: what dcgeo made (the flywheel DB, one folder per
+                run, context files, decision tables, reports, caches) —
+                re-derivable from input/, gitignored
 
 Start with:  python -m dcgeo info        (what is configured / reachable?)
 Then:        python -m dcgeo --help      (every command)
 Docs:        README.md · DECISION_TABLE.md
 """
 
-__version__ = "2.0.1"
+__version__ = "2.0.2"

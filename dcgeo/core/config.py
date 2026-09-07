@@ -17,33 +17,43 @@ PKG = Path(__file__).resolve().parents[1]   # .../dcgeo/dcgeo  (this package)
 ROOT = PKG.parent                           # .../dcgeo        (the whole repo)
 
 # ---------------------------------------------------------------------------
-# Where dcgeo WRITES: state database + report/cache output
+# The two runtime folders. INPUT is what the world gave us; OUTPUT is what
+# dcgeo made. Nothing is filed by how big it is or when it was written --
+# only by which side of that line it falls on, so a folder never lies about
+# what it holds. Both are gitignored; INPUT is re-downloadable, OUTPUT is
+# re-derivable from INPUT.
 # ---------------------------------------------------------------------------
-DATA = Path(os.environ.get("DCGEO_DATA", PKG / "data"))
-DATA.mkdir(parents=True, exist_ok=True)
-DB_PATH = Path(os.environ.get("DCGEO_DB", DATA / "dcgeo.db"))
+INPUT = Path(os.environ.get("DCGEO_INPUT", PKG / "input"))
+OUTPUT = Path(os.environ.get("DCGEO_OUTPUT", PKG / "output"))
+OUTPUT.mkdir(parents=True, exist_ok=True)
+
+# --- OUTPUT: everything dcgeo produced -------------------------------------
+DB_PATH = Path(os.environ.get("DCGEO_DB", OUTPUT / "dcgeo.db"))
 
 # One folder per RUN, named after the run, holding everything SQLite spreads
 # across several files: <run>.db, its -wal/-shm, and the sibling comparator
 # <run>.truth.db. A run is then one thing to keep, copy or delete — 15 runs
-# loose in data/ was 38 files whose grouping you had to reconstruct by eye.
-# The flywheel DB (DB_PATH) is deliberately NOT in here: it is the one piece
-# of state that outlives every run.
-RUNS = Path(os.environ.get("DCGEO_RUNS", DATA / "runs"))
+# loose in one folder was 38 files whose grouping you had to reconstruct by
+# eye. The flywheel DB (DB_PATH) is deliberately NOT in here: it is the one
+# piece of state that outlives every run.
+RUNS = Path(os.environ.get("DCGEO_RUNS", OUTPUT / "runs"))
 
-OUT = Path(os.environ.get("DCGEO_OUT", PKG / "out"))
-REPORTS = OUT / "reports"                   # human-readable run reports
-CACHE = OUT / "cache"                       # reverse-DNS resolution caches
-DECISIONS = OUT / "decisions"               # per-run decision tables (CSV)
-CONTEXT = Path(os.environ.get("DCGEO_CONTEXT", DATA / "context"))
+CONTEXT = Path(os.environ.get("DCGEO_CONTEXT", OUTPUT / "context"))
                                             # per-dump context files:
                                             # one row per hop occurrence
+REPORTS = OUTPUT / "reports"                # human-readable run reports
+CACHE = OUTPUT / "cache"                    # reverse-DNS resolution caches
+DECISIONS = OUTPUT / "decisions"            # per-run decision tables (CSV)
 
 # The COMPARATOR database (IPinfo epochs) lives in its OWN file so no scoring
 # code can even accidentally join against it — it is opened only by the
 # compare stage, after prediction. Runs with a custom --db get a sibling
-# `<db>.truth.db` (see store/truth.py).
-TRUTH_DB = Path(os.environ.get("DCGEO_TRUTH", DATA / "truth.db"))
+# `<db>.truth.db` (see compare/truth.py).
+TRUTH_DB = Path(os.environ.get("DCGEO_TRUTH", OUTPUT / "truth.db"))
+
+# --- INPUT: the raw downloads, never modified ------------------------------
+REFERENCE_RAW = Path(os.environ.get("DCGEO_REFERENCE_RAW",
+                                    INPUT / "reference_raw"))
 
 # ---------------------------------------------------------------------------
 # Where dcgeo READS: the input dumps (never modified)
@@ -57,14 +67,15 @@ TRUTH_DB = Path(os.environ.get("DCGEO_TRUTH", DATA / "truth.db"))
 #   SNAPSHOTS  dated observations of a living system — PeeringDB, RIS bview,
 #              Atlas traceroutes, probe archives, IPinfo. Big, gitignored,
 #              one subfolder per source under DUMPS, and the DATE IN THE NAME
-#              is what "newest" means (ingest/dumps.py). NEVER hardcode one:
+#              is what "newest" means (collect/dumps.py). NEVER hardcode one:
 #              a dated literal here silently pins the whole engine to an old
 #              epoch. Pass a path, or let discovery pick.
 # ---------------------------------------------------------------------------
 _DL = Path.home() / "Downloads"
 
-# Repo-level data/ — checked-in REFERENCE tables dcgeo reads. Distinct from
-# DATA above (dcgeo/data/), which is scratch state dcgeo WRITES.
+# Repo-level data/ — checked-in REFERENCE tables dcgeo reads, tracked in git
+# and shared by every checkout. Distinct from INPUT above (dcgeo/input/),
+# which holds the big DATED snapshots and is gitignored.
 REFDATA = ROOT / "data"
 
 # The snapshot root: one subfolder per source, so 20 GB of dumps stays
@@ -75,7 +86,7 @@ REFDATA = ROOT / "data"
 #     dumps/probes/     probes.<date>.json.bz2          (Atlas probe archive)
 #     dumps/ipinfo/     ipinfo_location.<date>.json.gz  (comparator only)
 #     dumps/caida/      caida-cycle-<date>/*.warts.gz   (Ark team-probing)
-DUMPS = Path(os.environ.get("DCGEO_DUMPS", DATA / "dumps"))
+DUMPS = Path(os.environ.get("DCGEO_DUMPS", INPUT / "dumps"))
 
 AIRPORTS = Path(os.environ.get("DCGEO_AIRPORTS", REFDATA / "airports.dat"))
 
@@ -93,7 +104,7 @@ MIRROR_IPINFO_BUCKET = os.environ.get("DCGEO_MIRROR_IPINFO", "ipinfo-full")
 MIRROR_ATLAS_BUCKET = os.environ.get("DCGEO_MIRROR_ATLAS", "ripe-atlas")
 
 # Directories scanned when you don't pass a dump path (the picker in
-# ingest/dumps.py). Each is searched RECURSIVELY, so DUMPS' per-source
+# collect/dumps.py). Each is searched RECURSIVELY, so DUMPS' per-source
 # subfolders are found and a flat folder (Downloads) still works. Separate
 # several dirs with the OS path separator (";" on Windows, ":" on Linux).
 DUMP_DIRS = [Path(p) for p in os.environ.get(
@@ -101,7 +112,7 @@ DUMP_DIRS = [Path(p) for p in os.environ.get(
 ).split(os.pathsep) if p]
 
 # BGP prefix -> origin-ASN table, extracted from a RIS latest-bview.gz by
-# `fetch bgp` (ingest/fetch.py); a run imports it into prefix_origin.
+# `fetch bgp` (collect/fetch.py); a run imports it into prefix_origin.
 BGP_ORIGINS = Path(os.environ.get(
     "DCGEO_BGP_ORIGINS", REFDATA / "bgp_prefix_origin.csv.gz"))
 
@@ -138,7 +149,7 @@ DISK_SLACK_KM = float(os.environ.get("DCGEO_DISK_SLACK_KM", "30"))
 DISK_STANDALONE_KM = float(os.environ.get("DCGEO_DISK_STANDALONE_KM", "100"))
 # probe sanitization (Trust-But-Verify screen) — OFF in the engine (no
 # comparator byte before the compare stage); the thresholds stay for the
-# post-run audit in ingest/probes.sanitize
+# post-run audit in collect/probes.sanitize
 PROBE_BAD_SHARE = float(os.environ.get("DCGEO_PROBE_BAD_SHARE", "0.05"))
 PROBE_MIN_N = int(os.environ.get("DCGEO_PROBE_MIN_N", "50"))
 # comparison: the field-standard metro credit radius, and the bulk-default
@@ -151,7 +162,7 @@ BULK_MIN_N = int(os.environ.get("DCGEO_BULK_MIN_N", "50"))
 GEOMETRY_MERGE_KM = float(os.environ.get("DCGEO_GEOMETRY_MERGE_KM", "25"))
 
 # ---------------------------------------------------------------------------
-# The lock loop (locate/lock.py)
+# The lock loop (run/lock.py)
 # ---------------------------------------------------------------------------
 # Source classes eligible to LOCK (plus per-class extra gates enforced in
 # lock.py: dns_city only as the FULL city word, dns_airport only with a
@@ -174,7 +185,7 @@ STOP_FRAC = float(os.environ.get("DCGEO_STOP_FRAC", "0.005"))
 DISK_LOCK_KM = float(os.environ.get("DCGEO_DISK_LOCK_KM", str(DISK_STANDALONE_KM)))
 
 # ---------------------------------------------------------------------------
-# The live vantage (locate/live.py): the house is a probe (G=1 geometry).
+# The live vantage (ask/live.py): the house is a probe (G=1 geometry).
 # Coordinates are required for live path disks; the default is the Kassel
 # city center — at 100 km/ms physics a few km of fuzz is noise.
 # ---------------------------------------------------------------------------
@@ -187,7 +198,7 @@ PROBE_METRO_MS = float(os.environ.get("DCGEO_PROBE_METRO_MS", "2.0"))
 PROBE_METRO_WEIGHT = float(os.environ.get("DCGEO_PROBE_METRO_WEIGHT", "0.45"))
 
 # ---------------------------------------------------------------------------
-# Dialect mining (learn/dialect.py) — from gen-0 locks only, never from the
+# Dialect mining (run/dialect.py) — from gen-0 locks only, never from the
 # comparator, never from inherited cities.
 # ---------------------------------------------------------------------------
 DIALECT_WEIGHT = float(os.environ.get("DCGEO_DIALECT_WEIGHT", "0.85"))
@@ -198,7 +209,7 @@ DIALECT_MIN_HOLDOUT = int(os.environ.get("DCGEO_DIALECT_MIN_HOLDOUT", "2"))
 DIALECT_TOKEN_MIN_LEN = int(os.environ.get("DCGEO_DIALECT_TOKEN_LEN", "3"))
 
 # ---------------------------------------------------------------------------
-# Reference tables (core/reference.py, built by ingest/reference.py).
+# Reference tables (prerun/tables.py, built by prerun/build.py).
 # Derived from published sources — GeoNames, UN/LOCODE, OpenTravelData —
 # and tracked under data/reference/ with a MANIFEST recording each source's
 # URL, sha256 and download date. No place data is written in code.
@@ -247,9 +258,9 @@ INCLUDE_ALL_AIRPORTS = os.environ.get("DCGEO_ALL_AIRPORTS", "0") == "1"
 # Each number answers: "if ONLY this kind of evidence fired, how often is the
 # suggested place actually right?" They were measured on this repo's own
 # data (IXP: 96% country / 89% city; airport: 64% city; plain city word:
-# 50%), then rounded to stable values. The fusion scorer (locate/scoring.py)
+# 50%), then rounded to stable values. The fusion scorer (run/scoring.py)
 # combines several of these with noisy-OR, so two medium signals that AGREE
-# beat one strong signal. The lock gates (locate/lock.py) sit ON TOP of the
+# beat one strong signal. The lock gates (run/lock.py) sit ON TOP of the
 # fused probability: a class + the probe disk + the pass floor.
 #
 # Values below 0.5 mean: "never enough on its own" — a metro/region/country
@@ -257,7 +268,7 @@ INCLUDE_ALL_AIRPORTS = os.environ.get("DCGEO_ALL_AIRPORTS", "0") == "1"
 # ---------------------------------------------------------------------------
 PRIORS = {
     "ixp": 0.90,             # IP inside a PeeringDB exchange peering LAN
-    "dialect_rule": 0.85,    # a stored per-operator dialect fired (learn/dialect.py)
+    "dialect_rule": 0.85,    # a stored per-operator dialect fired (run/dialect.py)
     "dns_clli": 0.80,        # 6-char CLLI code (bstnma = Boston, MA) — rare collisions
     "dns_locode": 0.80,      # 5-char UN/LOCODE (usnyc) — rare collisions
     "dns_airport": 0.62,     # IATA code of a city that hosts a datacenter (fra)
@@ -276,7 +287,7 @@ PRIORS = {
                              # <=100 km probe disk (IPmap single-radius
                              # reports 80.3% city; ours is in the run report)
     "probe_metro": PROBE_METRO_WEIGHT,  # live shared-prefix prior (see above)
-    # facility-level signals (locate/facility.py), measured in
+    # facility-level signals (run/facility.py), measured in
     # archive/experiment/md/DC_TOKEN_FINDINGS.md: anchored brand hits are 79-84%
     # city-consistent; brand-gated facility codes are near-certain.
     "fac_brand": 0.75,       # hostname names the building's operator (eqx)

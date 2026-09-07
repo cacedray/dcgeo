@@ -18,8 +18,8 @@ and I trust that suggestion THIS much."
             as airport AND by a rule is one observation, not two
             independent ones (the measured triple-count, audit finding 9).
 
-Every signal extractor (locate/signals.py) emits Candidates, the fusion scorer
-(locate/scoring.py) merges them into one verdict, and the rule learner
+Every signal extractor (run/signals.py) emits Candidates, the fusion scorer
+(run/scoring.py) merges them into one verdict, and the rule learner
 (learn/rules.py) checks proposed rules by the Candidates they produce. Keeping
 this one dataclass at the package root means none of those modules need to
 import each other just to share the type.
@@ -40,5 +40,5 @@ class Candidate:
     detail: str = ""
     token: str = ""
     granularity: str = ""    # optional override of the per-source default
-                             # (locate/scoring.GRANULARITY) — set by rule
+                             # (run/scoring.GRANULARITY) — set by rule
                              # candidates whose hint type is metro/region

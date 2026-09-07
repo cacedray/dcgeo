@@ -1,9 +1,0 @@
-# Keep the image lean: state, outputs and caches never belong in the build.
-data/
-out/
-dumps/
-__pycache__/
-*.py[cod]
-*.db
-*.db-wal
-*.db-shm

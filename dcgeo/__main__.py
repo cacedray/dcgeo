@@ -1,4 +1,4 @@
-from .interface.cli import main
+from .ask.cli import main
 
 if __name__ == "__main__":
     main()

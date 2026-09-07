@@ -2,7 +2,7 @@
 
 "ae-1-3502.ear2.amsterdam1.level3.net" was named by whoever owns "level3.net".
 Naming conventions are consistent within one operator, so both the rule miner
-(learn/rules.py) and the template miner (learn/templates.py) group hostnames
+(learn/rules.py) and the template miner (hostname/templates.py) group hostnames
 by this registered domain.
 
 A full Public Suffix List would be the textbook answer; this small table of

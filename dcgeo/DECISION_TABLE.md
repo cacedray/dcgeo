@@ -1,6 +1,6 @@
 # The decision table
 
-One row per unique public hop IP of a run. Written by `dcgeo/pipeline/decision.py` at the end of `indrun` / `run` into the run DB (table `decision`, keyed `run_id, ip`) and exported as plain CSV to `dcgeo/out/decisions/<run_id>.csv` (sorted by IP, `csv.writer`, gitignored, regenerable with `python -m dcgeo --db <db> decisions --export`) with `<run_id>.manifest.json` beside it.
+One row per unique public hop IP of a run. Written by `dcgeo/run/decision.py` at the end of `indrun` / `run` into the run DB (table `decision`, keyed `run_id, ip`) and exported as plain CSV to `dcgeo/output/decisions/<run_id>.csv` (sorted by IP, `csv.writer`, gitignored, regenerable with `python -m dcgeo --db <db> decisions --export`) with `<run_id>.manifest.json` beside it.
 
 Each stage fills only its own column group and never rewrites an earlier one. `find <ip>` renders the stored row. Empty cell = the stage had nothing to say (no hostname, no disk, never scored, ...). Adding a column is a documented change (edit `COLUMNS`, regenerate this file with `python -m dcgeo decisions --doc`); renaming one is not allowed.
 

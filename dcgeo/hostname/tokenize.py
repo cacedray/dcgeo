@@ -56,7 +56,7 @@ _PIECE_RE = re.compile(r"([a-z]+)([0-9]*)")
 
 
 def tokenize(hostname: str) -> list[str]:
-    """Legacy tokenizer: letter runs of 2+ chars, minus interface/noise words.
+    """Legacy tokenizer: letter runs of 2+ chars, minus ask/noise words.
 
     Split on '.', then '-', then take each run of letters. "ae-1-3502.ear2.
     amsterdam1.level3.net" -> ["ear", "amsterdam", "level"].

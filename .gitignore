@@ -11,8 +11,7 @@ __pycache__/
 *.py[cod]
 
 # Derived experiment artifacts: big, regenerable, not evidence. The patterns
-# are path-agnostic so they keep matching when an experiment is retired from
-# experiment/out/ into archive/experiment/out/.
+# stay path-agnostic so they keep matching wherever an experiment is moved.
 #
 # per-IP tables + run logs (rtt_cities.py locate, dc_census.py)
 rtt_ip_city.csv
@@ -37,9 +36,9 @@ epochs_adjud_*.csv
 epochs_census.csv
 retro_rows_*.csv
 retro_ptr_src_*.csv
-# vantage-point measurement output (dcgeo/remote/test.py writes hops.csv
-# beside itself); per-hop tables grow fast once the campaign runs
-dcgeo/remote/*.csv
+# vantage-point measurement output (dcgeo/collect/remote/test.py writes
+# hops.csv beside itself); per-hop tables grow fast once the campaign runs
+dcgeo/collect/remote/*.csv
 # home-vantage campaign: regenerable bulk (Tranco cache, per-trace events)
 campaign_tranco.zip
 campaign_events.jsonl
@@ -51,19 +50,28 @@ compare_v2_scratch.db-*
 full3k_v2_brain.db
 full3k_v2_brain.db-*
 
-# decision tables (dcgeo/out/decisions/<run_id>.csv, ~240 MB per full dump,
-# + manifest) live under dcgeo/out/, which dcgeo/.gitignore ignores
-# wholesale; regenerate with: python -m dcgeo --db <db> decisions --export
-
-# reference sources: the RAW downloads land in dcgeo/data/reference_raw/
-# (GeoNames allCountries.zip alone is 421 MB) and are already covered by
-# dcgeo/.gitignore's blanket data/ rule. The small DERIVED tables under
-# data/reference/ and their MANIFEST are tracked; rebuild both with
-#   python -m dcgeo reference --refresh
+# dcgeo's own state and output. The engine writes both; git never sees them.
+# (These rules were dcgeo/.gitignore until 2026-09-07 — one ignore file per
+# repo beats a second one nested inside the package.)
 #
+#   input/   what the world gave us, re-downloadable: dated
+#            dumps/<source>/ snapshots (~20 GB) and reference_raw/
+#            (GeoNames allCountries.zip alone is 421 MB)
+#   output/  what dcgeo made, re-derivable from input/: the flywheel DB,
+#            one folder per run (<run>.db + -wal/-shm + <run>.truth.db),
+#            Atlas context files, decision tables (decisions/<run_id>.csv,
+#            ~240 MB per full dump, + manifest), reports and resolution
+#            caches. Rebuild with: python -m dcgeo reference --refresh
+#            and python -m dcgeo --db <db> decisions --export
+dcgeo/input/
+dcgeo/output/
+dcgeo/**/*.db
+dcgeo/**/*.db-wal
+dcgeo/**/*.db-shm
+
 # Everything under repo data/ is STATIC reference and is TRACKED on purpose,
 # cities15000.txt (8 MB) and unlocode.csv (7 MB) included: they are published
 # vocabularies the engine reads, they change on a release cadence rather than
 # daily, and a checkout that has them scores the same as this one. DATED
 # snapshots are the opposite case and must never land here — they belong in
-# dcgeo/data/dumps/<source>/, which dcgeo/.gitignore covers.
+# dcgeo/input/dumps/<source>/, ignored by the dcgeo block above.

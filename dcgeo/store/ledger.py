@@ -4,9 +4,9 @@
 generation, on what class — the per-pass snapshot the paper funnel needs,
 and the mining substrate (`generation=0` rows only). `dialect_rule` is the
 learned per-operator lexicon — mined from generation-0 locks, never from
-the comparator (learn/dialect.py). Both tables live in schema.sql.
+the comparator (run/dialect.py). Both tables live in schema.sql.
 
-The comparator DB stays a separate file (store/truth.py): no import path
+The comparator DB stays a separate file (compare/truth.py): no import path
 from any scoring module, opened only by the compare stage.
 """
 from __future__ import annotations
@@ -28,13 +28,13 @@ def build_references(conn, pdb_dump=None, bgp_tables=None, log=print) -> dict:
     """Fill the reference tables from the chosen dumps and load the frozen
     poison list. Used by init and indrun."""
     from ..hostname import gazetteer
-    from ..ingest import peeringdb
-    from ..learn import poison_frozen
+    from ..prerun import peeringdb
+    from ..hostname import poison_frozen
     out = {}
     out["peeringdb"] = peeringdb.build(conn, pdb_dump)
     out["gazetteer"] = gazetteer.build(conn)
     if bgp_tables:
-        from ..ingest import bgp
+        from ..prerun import bgp
         existing = [p for p in bgp_tables if Path(p).exists()]
         if existing:
             out["bgp"] = bgp.build(conn, existing)
@@ -48,7 +48,7 @@ def build_references(conn, pdb_dump=None, bgp_tables=None, log=print) -> dict:
 
 
 def write_locks(conn, run_id: str, locks: dict) -> None:
-    """Persist one run's lock map {ip: lock-dict} (see locate/lock.py for
+    """Persist one run's lock map {ip: lock-dict} (see run/lock.py for
     the shape). INSERT OR REPLACE so a re-run under the same id is
     idempotent."""
     conn.executemany(

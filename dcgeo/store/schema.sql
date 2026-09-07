@@ -79,7 +79,7 @@ CREATE INDEX IF NOT EXISTS idx_ixfac_ix ON ixfac(ix_id);
 -- REFERENCE: BGP origin ASN per announced prefix (majority vote over a RIS
 -- collector's peers; extracted from a bview by `fetch bgp`, imported by a
 -- run's reference build). A bare IP's origin ASN -> netfac -> candidate
--- buildings: the fac_bgp signal in locate/facility.py. agreement < 1.0
+-- buildings: the fac_bgp signal in run/facility.py. agreement < 1.0
 -- flags MOAS/contested prefixes; the signal only trusts unanimous ones.
 CREATE TABLE IF NOT EXISTS prefix_origin (
     start     BLOB NOT NULL,
@@ -107,7 +107,7 @@ CREATE TABLE IF NOT EXISTS gazetteer (
 CREATE INDEX IF NOT EXISTS idx_gaz_token ON gazetteer(token);
 
 -- LEARNED: per-operator dialect — "on this operator, this token means this
--- city" (`kas` -> Kassel on unity-media.net). Mined by learn/dialect.py
+-- city" (`kas` -> Kassel on unity-media.net). Mined by run/dialect.py
 -- from generation-0 locks only, never from the comparator; holdout_* is the
 -- holdout-ON-LOCKS accuracy (deterministic supporter split).
 CREATE TABLE IF NOT EXISTS dialect_rule (
@@ -151,7 +151,7 @@ CREATE TABLE IF NOT EXISTS lock (
 CREATE INDEX IF NOT EXISTS idx_lock_gen ON lock(generation);
 
 -- LEARNED: how each operator STRUCTURES its hostnames — digit runs replaced
--- by '#', e.g. "ae-#-#.ear#.amsterdam#". Mined by learn/templates.py; feeds
+-- by '#', e.g. "ae-#-#.ear#.amsterdam#". Mined by hostname/templates.py; feeds
 -- the `operator` card.
 CREATE TABLE IF NOT EXISTS naming_template (
     domain   TEXT NOT NULL,
@@ -229,7 +229,7 @@ CREATE TABLE IF NOT EXISTS node (
 
 -- FROZEN (measured poison kill): gazetteer tokens whose verdicts
 -- systematically contradicted co-hostname anchors ("fab" -> Farnborough
--- class). Loaded from learn/poison_frozen.py, consulted by hostname/places.py.
+-- class). Loaded from hostname/poison_frozen.py, consulted by hostname/places.py.
 CREATE TABLE IF NOT EXISTS token_block (
     token      TEXT PRIMARY KEY,
     wrong_rate REAL,

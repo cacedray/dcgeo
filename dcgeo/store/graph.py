@@ -16,7 +16,7 @@ public IPs, loads SQLite, and joins in what only the state DB knows:
     node.is_skeleton       high recurrence x degree (top-decile both)
     first/last_seen        the input files' dump dates
 
-Disk columns (disk_*, anycast_suspect) are filled by ingest/probes.py,
+Disk columns (disk_*, anycast_suspect) are filled by prerun/probes.py,
 distinct_anchor_cities by the lock loop — scoring output, not structure.
 
 `merge_live` is what the batch path never had: a live trace from the house
@@ -32,8 +32,8 @@ import sys
 import time
 
 from ..core import config
-from ..ingest import atlas
-from ..report.text import haversine_km
+from ..collect import atlas
+from ..core.text import haversine_km
 from . import db as dbm
 
 _CHUNK = 20000
@@ -169,7 +169,7 @@ def derive(conn, dump, limit: int = 0, fresh: bool = False) -> dict:
                                                       fresh=fresh, ctx=ctx)
     from pathlib import Path
 
-    from ..ingest.dumps import name_date
+    from ..collect.dumps import name_date
     tag = name_date(Path(dump)) or meta.get("dump", "")
     return load(conn, edges_tsv, nodes_tsv, [tag])
 

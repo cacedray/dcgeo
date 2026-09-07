@@ -17,7 +17,7 @@ PATTERN that encodes a place?" — the code systems:
                        corroborate, never to place a hop by itself)
 
 THIS MODULE CONTAINS NO PLACE DATA. Every code, name and coordinate comes
-from `core/reference.py`, which reads the tables `ingest/reference.py`
+from `core/tables.py`, which reads the tables `prerun/tables.py`
 derives from GeoNames, UN/LOCODE and OpenTravelData with a MANIFEST
 recording each source's URL, sha256 and download date. What lives here is
 the READING POLICY — which shapes are decoded at all, and how the
@@ -37,7 +37,8 @@ ambiguous ones are held back:
 """
 from __future__ import annotations
 
-from ..core import config, reference
+from ..core import config
+from ..prerun import tables
 from ..core.candidate import Candidate
 
 # 2-letter codes whose network meaning towers over the country reading in
@@ -57,7 +58,7 @@ REGION_COLLISION_SCALE = 0.6
 def country_codes() -> frozenset:
     """Every ISO 3166-1 alpha-2 code (lower-case). Re-exported here because
     the lock gates use it for the airport-code corroboration check."""
-    return reference.country_codes()
+    return tables.country_codes()
 
 
 # Backwards-compatible module attribute: `from ..hostname.decode import
@@ -65,7 +66,7 @@ def country_codes() -> frozenset:
 # literal. Resolved lazily so importing this module never touches disk.
 def __getattr__(name):
     if name == "COUNTRY_CODES":
-        return reference.country_codes()
+        return tables.country_codes()
     raise AttributeError(name)
 
 
@@ -84,14 +85,14 @@ def decode_token(token: str, whole_label: bool = True) -> list[Candidate]:
     P = config.PRIORS
 
     # --- IATA CITY code ("lon", "nyc", "par") --------------------------
-    m = reference.metro_codes().get(t)
+    m = tables.metro_codes().get(t)
     if m:
         out.append(Candidate(m["name"], m["cc"], m["lat"], m["lon"],
                              "dns_metro", P["dns_metro"], t, token=t,
                              granularity="metro"))
 
     # --- ISO 3166-2 subdivision code ("nsw", "tas") --------------------
-    readings = reference.subdivisions_by_code().get(t, ())
+    readings = tables.subdivisions_by_code().get(t, ())
     for rank, r in enumerate(readings[:REGION_MAX_READINGS]):
         w = P["dns_region"]
         if rank:
@@ -106,27 +107,27 @@ def decode_token(token: str, whole_label: bool = True) -> list[Candidate]:
     # a state: countless 6-letter words end in "ma" or "ny" by chance.
     if len(t) == 6 and t.isalpha():
         head, tail = t[:4], t[4:6]
-        city = reference.clli_cities().get(head)
+        city = tables.clli_cities().get(head)
         # the tail must be a real subdivision of that city's country —
         # "bstnma" is Boston + Massachusetts, "bstnzz" is not a CLLI code.
         # The coordinates are the CITY's own (the old table had none and
         # substituted the state centroid, putting Boston in mid-state).
-        if city and reference.subdivisions().get((city["cc"], tail.upper())):
+        if city and tables.subdivisions().get((city["cc"], tail.upper())):
             out.append(Candidate(city["city"], city["cc"], city["lat"],
                                  city["lon"], "dns_clli", P["dns_clli"],
                                  t, token=t))
 
     # --- bare country code — corroboration only, no city ----------------
     if whole_label and len(t) == 2 and t not in NETWORK_WORDS \
-            and t in reference.country_codes():
+            and t in tables.country_codes():
         out.append(Candidate("", t.upper(), None, None, "dns_country",
                              P["dns_country"], t, token=t,
                              granularity="country"))
     if config.ALPHA3_COUNTRY and len(t) == 3:
-        cc = reference.country_codes_alpha3().get(t)
+        cc = tables.country_codes_alpha3().get(t)
         # a code that is also an IATA city code means the city far more
         # often than the country ("fra" is Frankfurt, not France)
-        if cc and t not in reference.metro_codes():
+        if cc and t not in tables.metro_codes():
             out.append(Candidate("", cc, None, None, "dns_country",
                                  P["dns_country"], t, token=t,
                                  granularity="country"))
