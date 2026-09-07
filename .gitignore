@@ -46,3 +46,7 @@ campaign_events.jsonl
 compare_events.jsonl
 compare_v2_scratch.db
 compare_v2_scratch.db-*
+
+# v2 scratch brains from the house-3k full compare (600+ MB, regenerable)
+full3k_v2_brain.db
+full3k_v2_brain.db-*
