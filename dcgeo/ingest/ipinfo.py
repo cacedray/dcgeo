@@ -11,7 +11,7 @@ Results land in the separate COMPARATOR DATABASE (store/truth.py), keyed
 by the dump's epoch — IPinfo is the comparator, opened after prediction,
 never a scoring signal.
 
-The scan itself has a fast path: the compiled helper (../dcgeo-parse,
+The scan itself has a fast path: the compiled helper (../../utils/dcgeo-parse,
 `ipinfo` mode) does the same streaming pass with parallel line processing
 (~10x). The helper replicates the scan bit-for-bit (verified by set-diff);
 this file's pure-Python scan remains the fallback and the semantic
@@ -155,7 +155,7 @@ def scan(ips, dump, limit: int = 0) -> dict:
               file=sys.stderr)
         return loc
     print("    ipinfo scan: pure Python (helper unavailable — build it "
-          "with: docker build -t dcgeo-parse dcgeo-parse/)", file=sys.stderr)
+          "with: docker build -t dcgeo-parse utils/dcgeo-parse/)", file=sys.stderr)
     return _scan_python(ips, dump, limit)
 
 

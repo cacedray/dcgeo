@@ -1,31 +1,35 @@
 # zdns for bulk reverse DNS
 
-`atlas_tokenize.py`'s resolve step uses [zdns](https://github.com/zmap/zdns)
-(zmap) for bulk PTR resolution instead of per-IP `socket.gethostbyaddr`. zmap
-ships no Windows binary, so locally zdns runs in a small Linux container; the
-same setup transfers to the Linux HPC.
+dcgeo resolves PTRs in bulk with [zdns](https://github.com/zmap/zdns) (zmap)
+instead of per-IP `socket.gethostbyaddr`. zmap ships no Windows binary, so
+locally zdns runs in a small Linux container; the same setup transfers to the
+Linux HPC.
+
+The caller is `dcgeo/ingest/ptr.py`. The measurements below were made on the
+original caller, week-1's `atlas_tokenize.py` (now in `archive/legacy/`), and
+still describe why the image is configured the way it is.
 
 ## Build the local image (one time)
 
 ```sh
-docker build -t zdns-bp zdns/
+docker build -t zdns-bp utils/zdns/
 ```
 
-## How the script calls it
+## How dcgeo calls it
 
-The resolve step (only change in `atlas_tokenize.py`, marked with
-`BP scaling change` banners) shells out via a configurable command and parses
-zdns's JSONL. All knobs are environment variables:
+`ingest/ptr.py` shells out via a configurable command and parses zdns's JSONL.
+All knobs are environment variables (defaults as of dcgeo 2.0):
 
-| env var            | default                      | meaning |
-|--------------------|------------------------------|---------|
-| `ZDNS_CMD`         | `docker run --rm -i zdns-bp` | how to invoke zdns |
-| `ZDNS_NAMESERVERS` | `1.1.1.1,8.8.8.8,9.9.9.9`    | recursive resolvers; empty = `--iterative` |
-| `ZDNS_THREADS`     | `1000`                       | concurrent queries |
-| `ZDNS_RETRIES`     | `3`                          | per-name retries |
+| env var             | default                      | meaning |
+|---------------------|------------------------------|---------|
+| `ZDNS_CMD`          | `docker run --rm -i zdns-bp` | how to invoke zdns |
+| `ZDNS_NAMESERVERS`  | 8 resolvers, four providers  | recursive resolvers; empty = `--iterative` |
+| `ZDNS_THREADS`      | `2000`                       | concurrent queries |
+| `ZDNS_RETRIES`      | `3`                          | per-query retries inside zdns |
+| `ZDNS_RETRY_PASSES` | `1`                          | extra passes over transient failures |
 
-If the `zdns` command can't be launched, the script automatically falls back to
-the original `gethostbyaddr` thread pool.
+If the `zdns` command can't be launched, resolution falls back to a
+`gethostbyaddr` thread pool.
 
 ## Why recursive, not iterative
 

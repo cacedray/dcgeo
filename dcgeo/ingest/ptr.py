@@ -3,7 +3,7 @@
 The heavy lifting is done by zdns (the ZMap project's mass DNS tool), which
 resolves tens of thousands of PTR queries per minute. We stream the IPs to
 its stdin and read JSON-lines from its stdout — the same CLI contract whether
-it runs in the local Docker image (`zdns-bp`, built from ../zdns/Dockerfile)
+it runs in the local Docker image (`zdns-bp`, built from ../../utils/zdns/Dockerfile)
 or natively on a Linux HPC (export ZDNS_CMD="zdns").
 
 v1.0 repairs (M6, audit finding 8 — the same dump resolved 124,987 PTRs in

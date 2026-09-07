@@ -27,7 +27,7 @@ pipeline by construction — the helper only accelerates decompression + JSON.
 ## Build (once)
 
 ```powershell
-docker build -t dcgeo-parse dcgeo-parse/
+docker build -t dcgeo-parse utils/dcgeo-parse/
 ```
 
 ## Run manually

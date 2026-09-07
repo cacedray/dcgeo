@@ -9,7 +9,7 @@ hop-slot occurrence, no-reply slots included:
 Everything downstream is a view over that file: the unique-IP list, the
 adjacency store (edge/node TSVs, §2b), the batch scorer's trace walk, the
 destination aggregation. The parse itself runs in the compiled helper
-(../dcgeo-parse `context` mode, multi-member gzip, byte-deterministic);
+(../../utils/dcgeo-parse `context` mode, multi-member gzip, byte-deterministic);
 a pure-Python builder remains as the semantic reference and no-docker
 fallback. IPs are stored RAW — is_public() filtering always happens HERE,
 so filter semantics cannot drift from the legacy parser.
@@ -244,7 +244,7 @@ def ensure_context(dump, limit: int = 0, fresh: bool = False) -> tuple[Path, dic
             pass
         else:
             print("    context: pure Python (helper unavailable — build it "
-                  "with: docker build -t dcgeo-parse dcgeo-parse/)",
+                  "with: docker build -t dcgeo-parse utils/dcgeo-parse/)",
                   file=sys.stderr)
             _context_python(dump, ctx, limit)
         print(f"    context file built in {time.monotonic() - t0:,.0f}s "

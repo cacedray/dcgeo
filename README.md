@@ -30,15 +30,14 @@ dcgeo/
 │                  legacy/{scripts,out} is the frozen week-1/2 pipeline
 │                  (analyze.py & co). Index: archive/README.md
 │
-├─ dcgeo-parse/    Rust helper: Atlas dump -> hop IPs in minutes, not half
-│                  hours (parallel bzip2 + JSON). Python parser stays the
-│                  fallback. Build once: docker build -t dcgeo-parse dcgeo-parse/
+├─ utils/          the compiled helpers dcgeo shells out to, one folder per
+│                  Docker image: dcgeo-parse/ (Rust: Atlas dump -> hop IPs
+│                  in minutes, not half hours), zdns/ (bulk reverse-DNS),
+│                  scamper/ (warts -> JSON, CAIDA/M-Lab arms).
+│                  Index: utils/README.md
 │
-├─ scamper/        Dockerfile for the scamper-bp image (warts -> JSON, used
-│                  by the CAIDA/M-Lab arms); build: docker build -t scamper-bp scamper/
-├─ zdns/           Dockerfile for the zdns-bp image (bulk reverse-DNS);
-│                  build once: docker build -t zdns-bp zdns/
-└─ tests/          test_v1.py — run directly: python tests/test_v1.py
+└─ tests/          test_core.py + test_engine.py — python -m unittest
+                   discover -s tests
 ```
 
 ## Input dumps (not in the repo — put them anywhere, e.g. Downloads)
