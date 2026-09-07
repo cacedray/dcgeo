@@ -51,7 +51,6 @@ compare_v2_scratch.db-*
 full3k_v2_brain.db
 full3k_v2_brain.db-*
 
-# decision tables: one row per hop IP per run, ~300 MB per full dump
-# (regenerable: python -m v2dcgeo --db <db> decisions --export); the small
-# manifest beside each CSV stays tracked
-dcgeo/out/decisions/*.csv
+# decision tables (dcgeo/out/decisions/<run_id>.csv, ~240 MB per full dump,
+# + manifest) live under dcgeo/out/, which dcgeo/.gitignore ignores
+# wholesale; regenerate with: python -m v2dcgeo --db <db> decisions --export
