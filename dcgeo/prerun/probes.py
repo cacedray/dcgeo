@@ -194,22 +194,29 @@ def compute_disks(conn, disks_tsv: Path, probes: dict, bad_probes: set,
     return stats
 
 
-def build(conn, dump, limit: int = 0, truth_map: dict | None = None,
-          probes_path: Path | None = None) -> dict:
-    """The whole Phase R chain for one dump, in the honest order:
-    raw disks -> ANYCAST SUSPECTS -> probe screen net of them -> final
-    disks. truth_map (optional) enables the probe screen; without it all
-    probes with coordinates are trusted (and the report says so)."""
+def build(conn, disks_tsv: Path, truth_map: dict | None = None,
+          probes_path: Path | None = None,
+          vantages: dict | None = None) -> dict:
+    """The whole Phase R chain for one trace set's disks TSV, in the honest
+    order: raw disks -> ANYCAST SUSPECTS -> probe screen net of them ->
+    final disks. truth_map (optional) enables the probe screen; without it
+    all probes with coordinates are trusted (and the report says so).
+    `vantages` are the non-Atlas sources' own vantage coordinates
+    (collect/sources/), numbered above the Atlas probe ids."""
     probes = load_probes(probes_path)
+    if vantages:
+        probes = {**probes, **vantages}
+        print(f"    vantages: +{len(vantages):,} non-Atlas vantage points "
+              f"with coordinates", file=sys.stderr)
     if not probes:
         print("    probes: no coordinates file — Phase R disks stay off "
               "(fetch probes)", file=sys.stderr)
         return {"probes": 0}
-    _e, _n, disks_tsv = atlas.ensure_graph(dump, limit)
     suspects = anycast_suspects(disks_tsv, probes)
     bad: set = set()
     screen: dict = {"skipped": "no truth provided"}
     if truth_map:
         bad, screen = sanitize(disks_tsv, probes, truth_map, suspects)
     cov = compute_disks(conn, disks_tsv, probes, bad, suspects)
-    return {"probes": len(probes), "screen": screen, **cov}
+    return {"probes": len(probes), "vantages": len(vantages or {}),
+            "screen": screen, **cov}

@@ -23,7 +23,7 @@ THE PIPELINE (run/stages.py):
     compare   IPinfo opened NOW: agreement at the claim's level and the
               physics adjudication (who lies inside the hop's disk)
     decision  ONE ROW PER HOP IP with every input and every intermediate
-              decision — table `decision` + output/decisions/<run>.csv
+              decision — table `decision` + runs/<run>/<run>.decisions.csv
 
 THE MAP — one folder per stage of that pipeline:
 
@@ -32,10 +32,11 @@ THE MAP — one folder per stage of that pipeline:
                 (GeoNames, UN/LOCODE, OpenTravelData) and tables.py reads
                 them; peeringdb.py the buildings and exchange LANs, bgp.py
                 prefix -> origin ASN, probes.py where the probes stand.
-    collect/    STAGE 2: the measurements come in. dumps.py finds them,
-                fetch.py downloads them, atlas.py parses a RIPE Atlas dump
-                into CONTEXT files, ptr.py resolves the names (zdns).
-                A second arm (CAIDA, M-Lab) joins atlas.py here.
+    collect/    STAGE 2: the measurements come in. preload.py gathers the
+                run's traceroutes from every source in sources/ (Atlas,
+                M-Lab) into one trace set of CONTEXT parts; dumps.py finds
+                files, fetch.py downloads them, atlas.py parses a RIPE
+                Atlas dump, ptr.py resolves the names (zdns).
     run/        STAGE 3, the engine: pass0 (instruments) -> signals ->
                 scoring (fusion) -> lock.py (the gates, the pass loop) ->
                 dialect.py (what it teaches itself) -> facility.py (the

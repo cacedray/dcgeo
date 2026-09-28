@@ -6,7 +6,7 @@ package the command belongs to:
     setting up     info · init · fetch · dumps · reference
     running        indrun (fresh world) · run (flywheel on an existing DB)
     asking         find · explain · traceroute · operator · dialects ·
-                   stats · decisions
+                   stats · decisions · datacenters
     serving        serve
 
 Every command shares --db (an alternative state-DB path), given BEFORE the
@@ -114,7 +114,8 @@ def cmd_decisions(args) -> None:
         raise SystemExit(f"run {args.run} not in this DB; runs: "
                          f"{', '.join(decision.runs(conn))}")
     if args.export is not None:
-        path = (decision.OUT_DIR / f"{run_id}.csv" if args.export is True
+        path = (config.RUNS / run_id / f"{run_id}.decisions.csv"
+                if args.export is True
                 else Path(args.export))
         n = decision.export(conn, run_id, path)
         print(f"{n:,} rows -> {path}", file=sys.stderr)
@@ -124,6 +125,27 @@ def cmd_decisions(args) -> None:
         print(json.dumps(s, indent=2, ensure_ascii=False))
     else:
         print(decision.render_summary(s))
+
+
+def cmd_datacenters(args) -> None:
+    """Replay the datacenter step over a stored run's decision table (no
+    pipeline re-run): the bucket report + <run>.datacenters.csv."""
+    from ..core import text as t
+    from ..run import datacenter, decision
+    conn = dbm.connect(args.db)
+    run_id = args.run or decision.latest_run(conn)
+    if not run_id:
+        raise SystemExit("no decision table in this DB yet — indrun/run "
+                         "writes one at the end of the pipeline")
+    s = datacenter.from_decisions(conn, run_id,
+                                  Path(args.csv) if args.csv else None)
+    if args.json:
+        print(json.dumps(s, indent=2, ensure_ascii=False))
+        return
+    print(t.title(f"DATACENTERS — {run_id}"))
+    for line in datacenter.render(s):
+        print(line)
+    print(t.kv("csv", s["csv"]))
 
 
 def cmd_reference(args) -> None:
@@ -203,13 +225,13 @@ def main(argv=None) -> None:
                                     "bgp", "probes")))
 
     fe = sub.add_parser("fetch", help="download the newest dumps (atlas, "
-                                      "peeringdb, bgp, probes, gazetteer "
-                                      "files; ipinfo once a token is "
-                                      "configured)")
+                                      "mlab, peeringdb, bgp, probes, "
+                                      "gazetteer files; ipinfo once a token "
+                                      "is configured)")
     fe.add_argument("kind", nargs="?", default="all",
-                    choices=["all", "traceroute", "atlas", "peeringdb",
-                             "ipinfo", "bgp", "probes", "gazetteer",
-                             "geonames", "locode"])
+                    choices=["all", "traceroute", "atlas", "mlab", "m-lab",
+                             "peeringdb", "ipinfo", "bgp", "probes",
+                             "gazetteer", "geonames", "locode"])
     fe.add_argument("--dry", action="store_true",
                     help="show what would be downloaded, download nothing")
 
@@ -217,7 +239,8 @@ def main(argv=None) -> None:
         p.add_argument("limit", type=lambda s: int(float(s)), nargs="?",
                        default=0, help="max traceroutes (0 = whole dump)")
         p.add_argument("--dump", type=Path, default=None,
-                       help="Atlas dump (default: newest discovered)")
+                       help="pin the Atlas dump (default: indrun fetches "
+                            "the newest hour, run takes the newest local)")
         p.add_argument("--probes", type=Path, default=None,
                        help="RIPE probe archive (REQUIRED for locks; "
                             "default: newest discovered)")
@@ -237,9 +260,21 @@ def main(argv=None) -> None:
                        dest="allow_empty")
         p.add_argument("--no-facilities", action="store_true",
                        dest="no_facilities")
+        p.add_argument("--no-datacenters", action="store_true",
+                       dest="no_datacenters")
         p.add_argument("--fac-min-p", type=float, default=0.7,
                        dest="fac_min_p")
+        p.add_argument("--pin", action="append", default=[],
+                       metavar="SOURCE=PATH",
+                       help="pin a source to its input (repeatable), "
+                            "e.g. --pin mlab=<window csv> "
+                            "--pin scamper=<warts dir>")
         if indrun:
+            p.add_argument("--sources", default="atlas,mlab",
+                           help="traceroute sources the preload stage "
+                                "gathers, comma-separated (collect/sources/)")
+            p.add_argument("--offline", action="store_true",
+                           help="preload from local files only, never fetch")
             p.add_argument("--peeringdb", type=Path, default=None)
             p.add_argument("--bgp", type=Path, default=None)
             p.add_argument("--use-cache", action="store_true",
@@ -250,6 +285,13 @@ def main(argv=None) -> None:
         else:
             p.add_argument("--fresh", action="store_true",
                            help="re-resolve PTRs, ignore the cache")
+            p.add_argument("--sources", default=None,
+                           help="build the trace set from these sources "
+                                "(comma-separated, collect/sources/) instead "
+                                "of one Atlas dump")
+            p.add_argument("--offline", action="store_true",
+                           help="with --sources: local files only, never "
+                                "fetch")
 
     ir = sub.add_parser("indrun", help="independent run: fresh DB, dialects "
                                        "start EMPTY (the fair paper number)")
@@ -303,7 +345,7 @@ def main(argv=None) -> None:
                     help="run_id inside the DB (default: newest)")
     dc.add_argument("--export", nargs="?", const=True, default=None,
                     help="re-export the CSV (optional path; default "
-                         "dcgeo/output/decisions/<run_id>.csv)")
+                         "dcgeo/output/runs/<run>/<run>.decisions.csv)")
     dc.add_argument("--columns", action="store_true",
                     help="print the column reference and exit")
     dc.add_argument("--doc", action="store_true",
@@ -311,6 +353,17 @@ def main(argv=None) -> None:
                          "column list and exit")
     dc.add_argument("--json", action="store_true",
                     help="summary as JSON instead of text")
+
+    dcs = sub.add_parser("datacenters", help="replay the datacenter step "
+                                             "(city -> PeeringDB buildings) "
+                                             "over a stored run")
+    dcs.add_argument("--run", default=None,
+                     help="run_id inside the DB (default: newest)")
+    dcs.add_argument("--csv", default=None,
+                     help="output path (default dcgeo/output/runs/<run>/"
+                          "<run>.datacenters.csv)")
+    dcs.add_argument("--json", action="store_true",
+                     help="the counts as JSON instead of text")
 
     rf = sub.add_parser("reference", help="the reference place tables: "
                                           "sources, hashes, row counts; "
@@ -345,6 +398,7 @@ def main(argv=None) -> None:
          "fetch": cmd_fetch, "explain": cmd_explain,
          "operator": cmd_operator, "dialects": cmd_dialects,
          "stats": cmd_stats, "decisions": cmd_decisions,
+         "datacenters": cmd_datacenters,
          "reference": cmd_reference, "serve": cmd_serve}[args.cmd](args)
 
 

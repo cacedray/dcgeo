@@ -25,7 +25,6 @@ from __future__ import annotations
 import sys
 
 from ..hostname import tokenize
-from ..collect import atlas
 from ..prerun import probes as probesmod
 from ..collect.ptr import resolve_cached
 from .geometry import node_disk
@@ -36,18 +35,20 @@ def _log(msg):
     print(msg, file=sys.stderr, flush=True)
 
 
-def build(conn, dump, limit: int = 0, probes_path=None) -> dict:
-    """Instruments for a whole dump: context -> path-union graph ->
-    per-node disks (all probes with coordinates trusted, net of anycast).
+def build(conn, traces, probes_path=None) -> dict:
+    """Instruments for a whole trace set (collect/preload.py): its context
+    parts -> ONE path-union graph -> per-node disks (Atlas probes plus each
+    source's own vantages, all trusted net of anycast).
     Returns {graph:…, probes:…, context:…}."""
-    ctx, ctx_meta = atlas.ensure_context(dump, limit)
-    gstats = graph.derive(conn, dump, limit)
-    pstats = probesmod.build(conn, dump, limit, truth_map=None,
-                             probes_path=probes_path)
+    gstats = graph.derive_set(conn, traces)
+    _e, _n, disks_tsv = traces.ensure_graph()
+    pstats = probesmod.build(conn, disks_tsv, truth_map=None,
+                             probes_path=probes_path,
+                             vantages=traces.vantages)
     if not pstats.get("probes"):
         _log("    WARNING: no probe coordinates — v2 locks REQUIRE the "
              "path disk; nothing will lock (fetch probes)")
-    return {"context": ctx_meta, "graph": gstats, "probes": pstats}
+    return {"context": traces.meta, "graph": gstats, "probes": pstats}
 
 
 def resolve(conn, ips, stem: str, limit: int, fresh: bool):

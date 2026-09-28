@@ -52,10 +52,49 @@ def _origin_map(conn, ips) -> dict:
     return out
 
 
-def load(conn, edges_tsv, nodes_tsv, day_tags: list[str]) -> dict:
+def _apply_occurrences(conn, occ_tsvs) -> int:
+    """Make node.appearances count MEASUREMENTS for sources whose context
+    rows are not one per occurrence. M-Lab writes one 2-hop trace per
+    tracelb link, so a mid-path router gets 2+ rows from ONE test; its
+    occurrence file carries (ip, tests - rows) per converter chunk, summed
+    here and added to the row count the edges pass produced. Must run
+    before the skeleton flag, which ranks by appearances."""
+    conn.execute("DROP TABLE IF EXISTS _occ")
+    conn.execute("CREATE TEMP TABLE _occ (ip TEXT, d INTEGER)")
+    for occ in occ_tsvs:
+        batch = []
+        for f in atlas.iter_graph_tsv(occ):
+            batch.append((f[0], int(f[1])))
+            if len(batch) >= _CHUNK:
+                conn.executemany("INSERT INTO _occ VALUES (?,?)", batch)
+                batch = []
+        if batch:
+            conn.executemany("INSERT INTO _occ VALUES (?,?)", batch)
+    conn.execute("DROP TABLE IF EXISTS _occ_sum")
+    conn.execute("CREATE TEMP TABLE _occ_sum AS "
+                 "SELECT ip, SUM(d) AS d FROM _occ GROUP BY ip")
+    conn.execute("CREATE INDEX _occ_sum_ip ON _occ_sum(ip)")
+    n = conn.execute(
+        "UPDATE node SET appearances = appearances + "
+        "(SELECT d FROM _occ_sum s WHERE s.ip = node.ip) "
+        "WHERE ip IN (SELECT ip FROM _occ_sum)").rowcount
+    bad = conn.execute("SELECT COUNT(*) c FROM node "
+                       "WHERE appearances < 1").fetchone()["c"]
+    conn.execute("DROP TABLE _occ")
+    conn.execute("DROP TABLE _occ_sum")
+    if bad:
+        raise SystemExit(f"occurrence correction left {bad:,} nodes with "
+                         f"appearances < 1 — occurrence file out of step "
+                         f"with its context part")
+    return n
+
+
+def load(conn, edges_tsv, nodes_tsv, day_tags: list[str],
+         occ_tsvs=()) -> dict:
     """(Re)build the edge/node tables from derived TSVs. day_tags maps the
-    TSVs' file indices to dump dates (one per context file, in order).
-    Only globally-routable IPs enter the store. Returns counts."""
+    TSVs' file indices to dump dates (one per context file, in order);
+    occ_tsvs are the trace set's occurrence corrections. Only
+    globally-routable IPs enter the store. Returns counts."""
     t0 = time.monotonic()
     conn.execute("DELETE FROM edge")
     conn.execute("DELETE FROM node")
@@ -87,6 +126,8 @@ def load(conn, edges_tsv, nodes_tsv, day_tags: list[str]) -> dict:
             "INSERT INTO node(ip,appearances,n_probes,n_days,"
             "first_seen,last_seen) VALUES (?,?,?,?,?,?)", batch)
         n_nodes += len(batch)
+
+    n_occ = _apply_occurrences(conn, occ_tsvs) if occ_tsvs else 0
 
     origin = _origin_map(conn, sorted(public_ips))
 
@@ -156,6 +197,7 @@ def load(conn, edges_tsv, nodes_tsv, day_tags: list[str]) -> dict:
     conn.execute("DROP TABLE IF EXISTS _degree")
     conn.commit()
     out = {"nodes": n_nodes, "edges": n_edges, "skeleton": n_skel,
+           "occurrence_fixed_nodes": n_occ,
            "seconds": round(time.monotonic() - t0)}
     print(f"    adjacency store: {n_edges:,} edges · {n_nodes:,} nodes · "
           f"{n_skel:,} skeleton ({out['seconds']}s)", file=sys.stderr)
@@ -172,6 +214,14 @@ def derive(conn, dump, limit: int = 0, fresh: bool = False) -> dict:
     from ..collect.dumps import name_date
     tag = name_date(Path(dump)) or meta.get("dump", "")
     return load(conn, edges_tsv, nodes_tsv, [tag])
+
+
+def derive_set(conn, traces, fresh: bool = False) -> dict:
+    """A trace set's parts (collect/preload.py) -> ONE adjacency store; the
+    per-file columns map to each part's date."""
+    edges_tsv, nodes_tsv, _disks = traces.ensure_graph(fresh=fresh)
+    return load(conn, edges_tsv, nodes_tsv, traces.tags,
+                occ_tsvs=traces.occ_files)
 
 
 def checksum(conn) -> dict:

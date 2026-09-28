@@ -16,8 +16,8 @@ from there and from the archived reports. Nothing of it is in this tree.
 python -m dcgeo info                     # what's configured, what's reachable
 python -m dcgeo fetch                    # newest dumps + probe coords + gazetteer files
 python -m dcgeo indrun                   # fresh world: dump -> locks -> dialects -> compare -> decision table
-python -m dcgeo --db dcgeo/output/runs/indrun_<stamp>/indrun_<stamp>.db decisions
-python -m dcgeo --db dcgeo/output/runs/indrun_<stamp>/indrun_<stamp>.db find 80.81.192.10
+python -m dcgeo --db dcgeo/output/runs/<run>/<run>.db decisions        # <run> = 15-09-2026-indrun-16-42-07
+python -m dcgeo --db dcgeo/output/runs/<run>/<run>.db find 80.81.192.10
 python -m dcgeo traceroute 1.1.1.1       # live trace from the house vantage
 ```
 
@@ -26,7 +26,10 @@ Global flag (before the command): `--db PATH` points at another state file.
 ## The pipeline (`run/stages.py`)
 
 ```
-parse        dcgeo-parse context: one row per hop occurrence, graph TSVs
+preload      every traceroute source -> one CONTEXT part each (Atlas hour:
+              dcgeo-parse context; M-Lab day: one 2-hop trace per tracelb
+              link, servers as vantages at their site) -> ONE graph from
+              all parts + <label>.preload.csv (collect/preload.py)
   └─ pass 0   INSTRUMENTS, no cities: path-union graph (nodes/edges with
               appearance counts and delta distributions), probe PATH DISKS
               (100 km/ms × min RTT around the probe; anycast flagged when two
@@ -48,18 +51,22 @@ parse        dcgeo-parse context: one row per hop occurrence, graph TSVs
               flatten.
   └─ facility rank PeeringDB buildings for confident gen-0 city locks
               (brand / IXP-housing certainty gate)
+  └─ datacenters  EVERY city claim -> PeeringDB buildings within 40 km:
+              exchange LAN -> its buildings, else origin AS -> buildings it
+              is listed in or its org owns. one / multiple /
+              not-in-peeringdb / no-asn / none (run/datacenter.py)
   └─ compare  the comparator DB is opened NOW: IPinfo tiers (all claims,
               locks only), the IPinfo-independent IXP-LAN tier (dns side),
               and per IP the ADJUDICATION — who lies inside the hop's disk
   └─ decision ONE ROW PER HOP IP with every input and every decision:
-              table `decision` in the run DB + output/decisions/<run>.csv
+              table `decision` in the run DB + runs/<run>/<run>.decisions.csv
 ```
 
 Two protocols share the engine:
 
 | mode | DB | dialects | meaning |
 |---|---|---|---|
-| `indrun` | fresh folder (`output/runs/indrun_<stamp>/`), refuses prior state | start **empty** | "what does one dump teach from nothing?" — the fair paper number |
+| `indrun` | fresh folder (`output/runs/15-09-2026-indrun-16-42-07/`), refuses prior state | start **empty** | "what does one trace set (newest Atlas hour + M-Lab day) teach from nothing?" — the fair paper number |
 | `run` | the flywheel DB (`data/dcgeo.db`, or `--db`) | **load + apply** in pass 1; gen-0 locks extend the ledger; the table is re-derived from the pooled ledger | the flywheel across dumps |
 | `traceroute` / `find` | same DB | stored dialects apply | the house is a **G=1 probe** at `DCGEO_VANTAGE_LAT/LON` (default Kassel); every live hop gets a house disk; locks land in the ledger |
 
@@ -72,7 +79,7 @@ engineering shortcuts, stamped in the manifest; a paper run uses neither.
 Every stage records what it did with every IP into one recorder
 (`run/decision.py`); at the end the run writes it once, as table
 `decision` (keyed `run_id, ip`) and as plain CSV, one row per unique public
-hop IP, sorted by IP: `dcgeo/output/decisions/<run_id>.csv` (+ a manifest
+hop IP, sorted by IP: `dcgeo/output/runs/<run>/<run>.decisions.csv` (+ a manifest
 naming the inputs). Column groups: **A** identity + instruments (PTR
 status, tokens, poison-blocked tokens, IXP LAN, BGP origin, disk, anycast)
 · **B** candidates and fusion (every candidate with its in-disk flag,
@@ -80,7 +87,9 @@ evidence units, top-3) · **C** the lock decision with the refusal codes of
 every pass · **D** dialect hits / taught tokens · **E** the G=1 attempt ·
 **F** the verdict (status, city, p, granularity) · **G** the facility rank
 · **H** the IPinfo comparison, written last (`cmp_*`: agreement at the
-claim's level, distance, who lies inside the disk, adjudication).
+claim's level, distance, who lies inside the disk, adjudication) · **I**
+the datacenter step for every city claim (`dc_*`: bucket, how, which
+buildings, watch-list AS).
 
 The full column reference with codes is [`DECISION_TABLE.md`](DECISION_TABLE.md),
 generated from `decision.COLUMNS` (`python -m dcgeo decisions --doc`; a test
@@ -150,9 +159,9 @@ same as being able to read it in a router name:
 | `init [--peeringdb] [--bgp]` | build the reference tables into the flywheel DB |
 | `dumps [kind]` | list every dump file dcgeo can find (newest **by name-date**) |
 | `reference [--refresh]` | the published place tables: sources, licences, hashes, row counts, reading policy |
-| `fetch [kind] [--dry]` | **download** the newest inputs (atlas, peeringdb, bgp, probes, gazetteer files; ipinfo once a token is set) |
-| `indrun [limit] [--dump …] [--probes …] [--ipinfo …] [--truth-db … --epoch …] [--use-cache]` | independent run, fresh DB |
-| `run [limit] [--fresh] …` | flywheel run on an existing DB |
+| `fetch [kind] [--dry]` | **download** the newest inputs (atlas, mlab, peeringdb, bgp, probes, gazetteer files; ipinfo once a token is set) |
+| `indrun [limit] [--sources atlas,mlab] [--pin SOURCE=PATH …] [--offline] [--dump …] [--probes …] [--ipinfo …] [--truth-db … --epoch …] [--use-cache]` | independent run, fresh DB — preload first gathers the traceroutes (newest Atlas hour + newest M-Lab day, fetched when missing; `--offline` = local only) |
+| `run [limit] [--fresh] [--sources atlas,mlab,scamper] [--pin SOURCE=PATH …] [--offline] …` | flywheel run on an existing DB: stored dialects apply, locks extend the ledger. Without `--sources` it reads one Atlas dump; with it, the same preload as `indrun`, each source pinned to its input (e.g. `--pin scamper=campaign/run/chunks`). The graph is rebuilt from THIS trace set, so keep an earlier run's parts in it to keep its disks and edges |
 | `find <ip\|host>` | instruments, candidates, fused verdict, lock decision, operator dialects, and the stored decision row |
 | `explain <host> [--ip A.B.C.D]` | read a hostname label by label (the rDNS microscope) |
 | `traceroute <target> [--json] [--no-store]` | live trace from the house vantage → per-hop locks → destination facility ranking |
@@ -160,6 +169,7 @@ same as being able to read it in a router name:
 | `dialects [--mine] [--top N]` | list (and re-derive) the dialect table |
 | `stats [--json]` | corpus, references, lock ledger, dialects, decision tables, runs |
 | `decisions [--run ID] [--json] [--export [path]] [--columns] [--doc]` | the decision table: funnel group-bys, re-export, column reference |
+| `datacenters [--run ID] [--csv path] [--json]` | replay the datacenter step over a stored run (no re-run): bucket report + `<run>.datacenters.csv` |
 | `serve` | HTTP API (`/find`, `/explain`, `/health`) |
 
 ## What the state DB holds (`store/schema.sql`)
@@ -194,8 +204,10 @@ default `~/Downloads` and `dcgeo/input/dumps`):
 | subfolder | file | what it is |
 |---|---|---|
 | `input/dumps/atlas/` | `traceroute-<date>T<hh>.bz2` | RIPE Atlas dump (+ its cached context / graph / disk files in `dcgeo/output/context/`) |
+| `dumps/mlab/` | `<date>/<stamp>Z-scamper1-<machine>-<site>-ndt.tgz` + `window_<start>_<end>.csv` | M-Lab scamper1 traceroutes from the public GCS bucket (no credentials): `fetch mlab` takes the newest `DCGEO_MLAB_HOURS` that exist (anchored on the newest archive, since uploads trail real time by hours) by the timestamp in the file name, and writes the window manifest |
 | `dumps/peeringdb/` | `peeringdb_2_dump_<date>.json` | PeeringDB, via CAIDA's daily mirror |
 | `dumps/probes/` | `probes.<date>.json.bz2` | RIPE probe coordinates (**required** — no disk, no lock) |
+| `dumps/scamper/` (or `--pin scamper=<dir>`) | `*.warts` | our own scamper campaign (campaign/trace_campaign.py), read through the scamper-bp image; the machine is one vantage at `DCGEO_SCAMPER_VANTAGE` (default the house, Kassel) |
 | `dumps/bgp/` | `bgp_prefix_origin.<date>.csv.gz` | origins extracted from a RIS `bview.<rrc>.<date>.gz` (kept beside it) |
 | `dumps/ipinfo/` | `ipinfo_location.<date>.json.gz` | the comparator — compare stage only, never scores |
 | `dumps/caida/` | `caida-cycle-<date>/*.warts.gz` | Ark team-probing traces |
@@ -222,6 +234,7 @@ Every knob in `core/config.py` is env-overridable. The engine's:
 `DCGEO_TRUTH`, `DCGEO_DUMPS`, `DCGEO_DUMP_DIRS`, `DCGEO_GEONAMES`,
 `DCGEO_LOCODE`, `DCGEO_AIRPORTS`; snapshot pins (all unset by default —
 newest local wins): `DCGEO_PEERINGDB`, `DCGEO_PROBES`, `DCGEO_BGP_ORIGINS`;
+M-Lab fetch: `DCGEO_MLAB_HOURS` (default 24), `DCGEO_MLAB_WORKERS` (16);
 comparison: `DCGEO_METRO_KM`,
 `DCGEO_BULK_SHARE`, `DCGEO_BULK_MIN_N`.
 
@@ -236,13 +249,15 @@ prerun/     STAGE 1 — the static truths, before any traceroute
             peeringdb (buildings, exchange LANs) · bgp (prefix -> origin) ·
             probes (where the probes stand)
 collect/    STAGE 2 — the measurements come in
-            dumps (find them) · fetch (download them) · atlas (parse to
-            context files) · ptr (zdns + status cache) · remote/ (the
-            standalone vantage-point script)
+            preload (the run's trace set, one context part per source) ·
+            sources/ (atlas, mlab, scamper) · dumps (find them) · fetch (download
+            them) · atlas (parse to context files) · ptr (zdns + status
+            cache) · remote/ (the standalone vantage-point script)
 run/        STAGE 3 — the engine
             pass0 (instruments) · signals · scoring (fusion) · lock (the
             gates, the pass loop) · dialect (+ dialect_frozen) · facility
-            (the building) · geometry (disks, city coords) · stages (the
+            (the ranked building) · datacenter (city -> buildings, the
+            plain cascade) · geometry (disks, city coords) · stages (the
             sequence) · indrun (a fresh world) · decision (the per-IP table)
 compare/    the comparator, opened after the run has predicted
             ipinfo (load it) · truth (its SEPARATE DB) · grade (score a
@@ -264,13 +279,15 @@ Two runtime folders sit beside them, both gitignored:
 input/      what the world gave us, re-downloadable
             dumps/<source>/ (dated snapshots) · reference_raw/
 output/     what dcgeo made, re-derivable from input/
-            dcgeo.db (the flywheel) · runs/<run>/ (one folder per run:
-            <run>.db + -wal/-shm + <run>.truth.db) · context/ ·
-            decisions/ · reports/ · cache/
+            dcgeo.db (the flywheel) · runs/<run>/ (one folder per run,
+            <run> = 15-09-2026-indrun-16-42-07, every file prefixed with
+            it: .db + -wal/-shm, .truth.db, .report.txt/.json,
+            .decisions.csv/.decisions.manifest.json, .preload.csv,
+            .vantages.csv) · context/ + cache/ (shared caches)
 ```
 
 Nothing that DECIDES can reach `compare/`: `run/`'s signals, scoring,
-lock, dialect, facility, geometry and pass0 have no import path into it,
+lock, dialect, facility, datacenter, geometry and pass0 have no import path into it,
 not even a transitive one. Only `run/stages.py` (which sequences the
 compare stage) and `run/decision.py` (which records its outcome) import
 it, and both after the claim is already made.

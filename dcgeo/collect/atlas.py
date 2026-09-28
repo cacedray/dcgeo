@@ -287,8 +287,11 @@ def iter_context(ctx: Path):
 # the adjacency-store TSVs (edge/node), derived next to the context file
 # ----------------------------------------------------------------------
 def graph_paths(dump: Path, limit: int = 0) -> tuple[Path, Path, Path]:
-    stem = Path(dump).stem.replace(".bz2", "")
-    base = config.CONTEXT / f"{stem}{_tag(limit)}"
+    return graph_paths_for(Path(dump).stem.replace(".bz2", ""), limit)
+
+
+def graph_paths_for(label: str, limit: int = 0) -> tuple[Path, Path, Path]:
+    base = config.CONTEXT / f"{label}{_tag(limit)}"
     return (Path(f"{base}.edges.tsv.gz"), Path(f"{base}.nodes.tsv.gz"),
             Path(f"{base}.disks.tsv.gz"))
 
@@ -426,19 +429,37 @@ def _edges_python(ctx_files: list[Path], out_edges: Path, out_nodes: Path,
 def ensure_graph(dump, limit: int = 0, fresh: bool = False,
                  ctx: Path | None = None) -> tuple[Path, Path, Path]:
     """The dump's edge/node/disk TSVs, deriving them from its context file
-    if needed. Returns (edges_path, nodes_path, disks_path)."""
+    if needed (a one-part trace set). Returns (edges, nodes, disks)."""
     if ctx is None:
         ctx, _ = ensure_context(dump, limit)
-    out_edges, out_nodes, out_disks = graph_paths(dump, limit)
-    if fresh or not out_edges.exists() or not out_nodes.exists() \
-            or not out_disks.exists():
+    return ensure_graph_set([ctx], Path(dump).stem.replace(".bz2", ""),
+                            limit, fresh=fresh)
+
+
+def ensure_graph_set(ctx_files: list[Path], label: str, limit: int = 0,
+                     fresh: bool = False) -> tuple[Path, Path, Path]:
+    """Edge/node/disk TSVs derived from SEVERAL context files at once — a
+    trace set (collect/preload.py), file index = source. Re-derived when
+    missing or older than any of its parts. All parts must sit in
+    config.CONTEXT (the helper mounts one directory)."""
+    outs = graph_paths_for(label, limit)
+    out_edges, out_nodes, out_disks = outs
+    if fresh or not all(p.exists() for p in outs) \
+            or max(c.stat().st_mtime for c in ctx_files) \
+            > min(p.stat().st_mtime for p in outs):
         t0 = time.monotonic()
-        if not _edges_helper([ctx], out_edges, out_nodes, out_disks):
+        if not _edges_helper(list(ctx_files), out_edges, out_nodes,
+                             out_disks):
             print("    edges: pure Python (helper unavailable)", file=sys.stderr)
-            _edges_python([ctx], out_edges, out_nodes, out_disks)
+            _edges_python(list(ctx_files), out_edges, out_nodes, out_disks)
         print(f"    adjacency TSVs derived in {time.monotonic() - t0:,.0f}s",
               file=sys.stderr)
     return out_edges, out_nodes, out_disks
+
+
+def public_node_ips(nodes_tsv: Path) -> set[str]:
+    """Every globally-routable IP in a node TSV — the unique hop IPs."""
+    return {f[0] for f in iter_graph_tsv(nodes_tsv) if is_public(f[0])}
 
 
 def iter_graph_tsv(path: Path):
@@ -474,7 +495,7 @@ def unique_hop_ips(path, limit: int = 0) -> tuple[set[str], int]:
             ips |= hop_ips(rec)
             n += 1
         return ips, n
-    ips = {f[0] for f in iter_graph_tsv(nodes_tsv) if is_public(f[0])}
+    ips = public_node_ips(nodes_tsv)
     print(f"    context: {meta['traces']:,} traces -> {len(ips):,} unique "
           f"public hop IPs", file=sys.stderr)
     return ips, int(meta["traces"])

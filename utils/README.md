@@ -8,7 +8,7 @@ HPC. One folder per image; the folder IS the build context.
 |---|---|---|---|
 | `dcgeo-parse/` | `dcgeo-parse` | Rust. Atlas dump → hop IPs / destinations / context rows / graph TSVs, and IPinfo longest-prefix lookups. Minutes instead of half hours. | `dcgeo/ingest/atlas.py`, `ingest/ipinfo.py`, `store/graph.py` |
 | `zdns/` | `zdns-bp` | bulk reverse DNS (zmap's zdns — no Windows binary exists) | `dcgeo/ingest/ptr.py` |
-| `scamper/` | `scamper-bp` | `sc_warts2json`: CAIDA Ark `.warts.gz` → JSON | `experiment/scripts/{retro_runs,caida_pretest}.py` |
+| `scamper/` | `scamper-bp` | `sc_warts2json`: warts → JSON (CAIDA Ark, our own campaign) | `dcgeo/collect/sources/scamper.py`, `experiment/scripts/{retro_runs,caida_pretest}.py` |
 
 Build all three (once):
 

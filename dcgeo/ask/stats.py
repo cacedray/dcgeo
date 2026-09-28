@@ -39,7 +39,9 @@ def gather(conn, db_path, top: int = 15) -> dict:
 
     locks_by_run = [dict(r) for r in conn.execute(
         "SELECT run_id, COUNT(*) n, SUM(generation=0) gen0, "
-        "SUM(generation=1) gen1 FROM lock GROUP BY run_id ORDER BY run_id")]
+        "SUM(generation=1) gen1 FROM lock GROUP BY run_id")]
+    from ..store.ledger import run_sort_key
+    locks_by_run.sort(key=lambda r: run_sort_key(r["run_id"]))
     locks_by_class = [dict(r) for r in conn.execute(
         "SELECT generation, class, COUNT(*) n FROM lock "
         "GROUP BY generation, class ORDER BY n DESC")]

@@ -13,12 +13,14 @@ only its own column group:
     F  verdict                  what the run finally says about the IP
     G  facility                 the PeeringDB building rank (locks only)
     H  comparison               IPinfo, written LAST, every column cmp_*
+    I  datacenter               every city claim -> PeeringDB buildings
+                                (run/datacenter.py; appended after H)
 
 At the end of the run the table is written once: into the run DB as
 table `decision` (keyed run_id, ip — the `run` flywheel stacks runs) and
-exported as one plain CSV, sorted by IP, csv.writer, to
-dcgeo/output/decisions/<run_id>.csv with a <run_id>.manifest.json beside it
-naming the inputs. The CSV is the readable artifact; the table is the
+exported as one plain CSV, sorted by IP, csv.writer, into the run's
+folder: output/runs/<run>/<run>.decisions.csv with <run>.decisions.manifest.json
+beside it naming the inputs. The CSV is the readable artifact; the table is the
 queryable one; `find` renders the same row the batch wrote.
 
 Variable-length material (candidate lists, evidence units, passes,
@@ -45,7 +47,6 @@ from ..compare import grade
 from ..core.text import haversine_km
 from ..store import db as dbm
 
-OUT_DIR = config.DECISIONS
 
 GROUPS = {
     "A": "identity + instruments (pass 0, reverse-DNS)",
@@ -56,6 +57,7 @@ GROUPS = {
     "F": "verdict",
     "G": "facility (gen-0 city locks at/above the facility floor)",
     "H": "comparison — IPinfo, opened after prediction (cmp_*)",
+    "I": "datacenter (every city claim -> PeeringDB buildings, run/datacenter.py)",
 }
 
 # (group, column, SQL type, meaning). Order = CSV column order.
@@ -63,7 +65,7 @@ COLUMNS = [
     # ---- A ---------------------------------------------------------------
     ("A", "ip", "TEXT", "the hop IP; one row per unique public hop IP"),
     ("A", "ip_version", "INTEGER", "4 or 6"),
-    ("A", "appearances", "INTEGER", "hop occurrences in the dump (node table)"),
+    ("A", "appearances", "INTEGER", "measurements the IP occurs in: Atlas hop slots, M-Lab tests (node table)"),
     ("A", "n_probes", "INTEGER", "distinct probes that saw the IP"),
     ("A", "degree", "INTEGER", "distinct neighbors in the path-union graph (both directions)"),
     ("A", "is_skeleton", "INTEGER", "1 = high recurrence x degree (node table)"),
@@ -157,6 +159,16 @@ COLUMNS = [
     ("H", "cmp_ipinfo_in_disk", "INTEGER", "1 = IPinfo's point lies inside the disk; empty without a disk"),
     ("H", "cmp_adjudication", "TEXT", "agree / ours-fits / ipinfo-fits / both-fit / neither / no-disk / no-claim / ungradable / no-ipinfo"),
     ("H", "cmp_bulk_cell", "INTEGER", "1 = IPinfo row sits in a flagged bulk-default (operator x city) cell"),
+    # ---- I ---------------------------------------------------------------
+    ("I", "dc_bucket", "TEXT", "one / multiple / not-in-peeringdb (AS known, city has buildings, none lists the AS) / no-asn (no exchange LAN, no announced prefix) / none (no PeeringDB building within DC_RADIUS_KM); empty = no city claim"),
+    ("I", "dc_via", "TEXT", "ixp (the exchange LAN's housing buildings) / asn (origin AS presence or org ownership); empty unless one/multiple"),
+    ("I", "dc_as_links", "TEXT", "presence (netfac) / owned (the AS's org owns it) / presence+owned — what tied the AS to the buildings"),
+    ("I", "dc_n_near", "INTEGER", "PeeringDB buildings within DC_RADIUS_KM of the city claim (+ coordinate-less ones filed under its name)"),
+    ("I", "dc_n", "INTEGER", "buildings the evidence left (1 = one, 2+ = multiple)"),
+    ("I", "dc_fac_ids", "TEXT", "JSON list of those PeeringDB fac_ids, busiest (most networks present) first, at most 30"),
+    ("I", "dc_names", "TEXT", "their names, first 5, ' | '-joined"),
+    ("I", "dc_as_in_peeringdb", "INTEGER", "1 = the origin AS has a PeeringDB network record; empty = no origin"),
+    ("I", "dc_watch_asn", "INTEGER", "1 = origin AS on DC_WATCH_ASNS (clouds + fac_bgp measured-wrong); flagged, never dropped"),
 ]
 NAMES = [c[1] for c in COLUMNS]
 _IDX = {n: i for i, n in enumerate(NAMES)}
@@ -235,6 +247,7 @@ class DecisionTable:
         self._dialect: dict = {}                # ip -> (hits, taught)
         self._fac: dict = {}                    # ip -> group G
         self._cmp: dict = {}                    # ip -> group H
+        self._dc: dict = {}                     # ip -> group I
         self._nodes: dict | None = None
         self.cmp_epoch = None
 
@@ -375,6 +388,10 @@ class DecisionTable:
                 [f"{s['source']}:{s['weight']}" for s in top["signals"]],
                 **_JSON),
         }
+
+    def datacenter(self, ip: str, r: dict) -> None:
+        """r = run.datacenter.Datacenters.place(...): group I as-is."""
+        self._dc[ip] = r
 
     # ------------------------------------------------------------------
     # stage 5 — comparison (IPinfo after prediction)
@@ -521,6 +538,9 @@ class DecisionTable:
         f = self._fac.get(ip)
         if f:
             d.update(f)
+        dc = self._dc.get(ip)
+        if dc:
+            d.update(dc)
         h = self._cmp.get(ip)
         if h:
             d.update(h)
@@ -538,7 +558,7 @@ class DecisionTable:
         """Write table `decision` for this run and the CSV + manifest.
         Returns {csv, manifest, rows, columns, status, seconds}."""
         t0 = time.monotonic()
-        out_dir = out_dir or OUT_DIR
+        out_dir = out_dir or (config.RUNS / self.run_id)
         out_dir.mkdir(parents=True, exist_ok=True)
         nodes = self.nodes(conn)
         degree: Counter = Counter()
@@ -550,7 +570,7 @@ class DecisionTable:
         conn.execute("DELETE FROM decision WHERE run_id=?", (self.run_id,))
         ins = (f"INSERT INTO decision(run_id,{','.join(NAMES)}) VALUES "
                f"({','.join('?' * (len(NAMES) + 1))})")
-        csv_path = out_dir / f"{self.run_id}.csv"
+        csv_path = out_dir / f"{self.run_id}.decisions.csv"
         status: Counter = Counter()
         i_status = _IDX["status"]
         batch = []
@@ -570,7 +590,7 @@ class DecisionTable:
                 conn.executemany(ins, batch)
         conn.commit()
         del bgp
-        man_path = out_dir / f"{self.run_id}.manifest.json"
+        man_path = out_dir / f"{self.run_id}.decisions.manifest.json"
         man_path.write_text(json.dumps(
             {"run_id": self.run_id, "rows": len(self.ips),
              "columns": NAMES, "status": dict(status),
@@ -589,6 +609,12 @@ def ensure_table(conn) -> None:
     cols = ", ".join(f"{n} {t}" for _g, n, t, _m in COLUMNS)
     conn.execute(f"CREATE TABLE IF NOT EXISTS decision (run_id TEXT NOT NULL, "
                  f"{cols}, PRIMARY KEY (run_id, ip)) WITHOUT ROWID")
+    # a DB written before a column existed (the `run` flywheel stacks runs
+    # in one table) gains it empty for its old runs
+    have = {r[1] for r in conn.execute("PRAGMA table_info(decision)")}
+    for _g, n, typ, _m in COLUMNS:
+        if n not in have:
+            conn.execute(f"ALTER TABLE decision ADD COLUMN {n} {typ}")
 
 
 def has_table(conn) -> bool:
@@ -598,10 +624,13 @@ def has_table(conn) -> bool:
 
 
 def runs(conn) -> list[str]:
+    """Run ids in this DB, oldest first — by the time in the id, not its
+    spelling (day-first names do not sort as text)."""
+    from ..store.ledger import run_sort_key
     if not has_table(conn):
         return []
-    return [r[0] for r in conn.execute(
-        "SELECT DISTINCT run_id FROM decision ORDER BY run_id")]
+    return sorted((r[0] for r in conn.execute(
+        "SELECT DISTINCT run_id FROM decision")), key=run_sort_key)
 
 
 def latest_run(conn) -> str | None:
@@ -826,10 +855,10 @@ def markdown() -> str:
          "One row per unique public hop IP of a run. Written by "
          "`dcgeo/run/decision.py` at the end of `indrun` / `run` into "
          "the run DB (table `decision`, keyed `run_id, ip`) and exported as "
-         "plain CSV to `dcgeo/output/decisions/<run_id>.csv` (sorted by IP, "
-         "`csv.writer`, gitignored, regenerable with `python -m dcgeo --db "
-         "<db> decisions --export`) with `<run_id>.manifest.json` beside "
-         "it.", "",
+         "plain CSV into the run folder, `dcgeo/output/runs/<run>/"
+         "<run>.decisions.csv` (sorted by IP, `csv.writer`, gitignored, "
+         "regenerable with `python -m dcgeo --db <db> decisions --export`), "
+         "with `<run>.decisions.manifest.json` beside it.", "",
          "Each stage fills only its own column group and never rewrites an "
          "earlier one. `find <ip>` renders the stored row. Empty cell = the "
          "stage had nothing to say (no hostname, no disk, never scored, ...). "

@@ -1,10 +1,10 @@
 # The decision table
 
-One row per unique public hop IP of a run. Written by `dcgeo/run/decision.py` at the end of `indrun` / `run` into the run DB (table `decision`, keyed `run_id, ip`) and exported as plain CSV to `dcgeo/output/decisions/<run_id>.csv` (sorted by IP, `csv.writer`, gitignored, regenerable with `python -m dcgeo --db <db> decisions --export`) with `<run_id>.manifest.json` beside it.
+One row per unique public hop IP of a run. Written by `dcgeo/run/decision.py` at the end of `indrun` / `run` into the run DB (table `decision`, keyed `run_id, ip`) and exported as plain CSV into the run folder, `dcgeo/output/runs/<run>/<run>.decisions.csv` (sorted by IP, `csv.writer`, gitignored, regenerable with `python -m dcgeo --db <db> decisions --export`), with `<run>.decisions.manifest.json` beside it.
 
 Each stage fills only its own column group and never rewrites an earlier one. `find <ip>` renders the stored row. Empty cell = the stage had nothing to say (no hostname, no disk, never scored, ...). Adding a column is a documented change (edit `COLUMNS`, regenerate this file with `python -m dcgeo decisions --doc`); renaming one is not allowed.
 
-89 columns.
+98 columns.
 
 ## A · identity + instruments (pass 0, reverse-DNS)
 
@@ -12,7 +12,7 @@ Each stage fills only its own column group and never rewrites an earlier one. `f
 |---|---|---|
 | `ip` | TEXT | the hop IP; one row per unique public hop IP |
 | `ip_version` | INTEGER | 4 or 6 |
-| `appearances` | INTEGER | hop occurrences in the dump (node table) |
+| `appearances` | INTEGER | measurements the IP occurs in: Atlas hop slots, M-Lab tests (node table) |
 | `n_probes` | INTEGER | distinct probes that saw the IP |
 | `degree` | INTEGER | distinct neighbors in the path-union graph (both directions) |
 | `is_skeleton` | INTEGER | 1 = high recurrence x degree (node table) |
@@ -134,6 +134,20 @@ Each stage fills only its own column group and never rewrites an earlier one. `f
 | `cmp_ipinfo_in_disk` | INTEGER | 1 = IPinfo's point lies inside the disk; empty without a disk |
 | `cmp_adjudication` | TEXT | agree / ours-fits / ipinfo-fits / both-fit / neither / no-disk / no-claim / ungradable / no-ipinfo |
 | `cmp_bulk_cell` | INTEGER | 1 = IPinfo row sits in a flagged bulk-default (operator x city) cell |
+
+## I · datacenter (every city claim -> PeeringDB buildings, run/datacenter.py)
+
+| column | type | meaning |
+|---|---|---|
+| `dc_bucket` | TEXT | one / multiple / not-in-peeringdb (AS known, city has buildings, none lists the AS) / no-asn (no exchange LAN, no announced prefix) / none (no PeeringDB building within DC_RADIUS_KM); empty = no city claim |
+| `dc_via` | TEXT | ixp (the exchange LAN's housing buildings) / asn (origin AS presence or org ownership); empty unless one/multiple |
+| `dc_as_links` | TEXT | presence (netfac) / owned (the AS's org owns it) / presence+owned — what tied the AS to the buildings |
+| `dc_n_near` | INTEGER | PeeringDB buildings within DC_RADIUS_KM of the city claim (+ coordinate-less ones filed under its name) |
+| `dc_n` | INTEGER | buildings the evidence left (1 = one, 2+ = multiple) |
+| `dc_fac_ids` | TEXT | JSON list of those PeeringDB fac_ids, busiest (most networks present) first, at most 30 |
+| `dc_names` | TEXT | their names, first 5, ' | '-joined |
+| `dc_as_in_peeringdb` | INTEGER | 1 = the origin AS has a PeeringDB network record; empty = no origin |
+| `dc_watch_asn` | INTEGER | 1 = origin AS on DC_WATCH_ASNS (clouds + fac_bgp measured-wrong); flagged, never dropped |
 
 ## Codes
 

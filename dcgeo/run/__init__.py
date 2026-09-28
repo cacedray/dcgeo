@@ -15,6 +15,9 @@
                  and holdout-on-locks accuracy
     dialect_frozen.py   the seed rules that ride above the mined table
     facility.py  a city lock -> ranked PeeringDB buildings
+    datacenter.py  every city claim -> PeeringDB buildings, the plain
+                 cascade (exchange LAN, then origin AS): one / multiple /
+                 not-in-peeringdb / no-asn / none
     geometry.py  probe disks and city coordinates, used by every stage
     stages.py    `run`    — the stage sequence over an existing world
     indrun.py    `indrun` — the same sequence in a fresh, independent world

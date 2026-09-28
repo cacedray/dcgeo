@@ -11,6 +11,7 @@ from any scoring module, opened only by the compare stage.
 """
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 
@@ -67,13 +68,40 @@ def mining_locks(conn) -> dict:
     mints support for dialects — that would be self-confirmation), pooled
     across all runs in this DB (the flywheel). The newest row per IP wins."""
     out = {}
-    for r in conn.execute(
-            "SELECT ip, city, country, lat, lon FROM lock "
-            "WHERE generation=0 AND class != 'dialect_rule' "
-            "ORDER BY run_id"):
-        out[r["ip"]] = (r["city"], r["country"], r["lat"], r["lon"])
+    run_ids = sorted((r[0] for r in conn.execute(
+        "SELECT DISTINCT run_id FROM lock")), key=run_sort_key)
+    for run_id in run_ids:                     # oldest run first: newest wins
+        for r in conn.execute(
+                "SELECT ip, city, country, lat, lon FROM lock "
+                "WHERE run_id=? AND generation=0 "
+                "AND class != 'dialect_rule'", (run_id,)):
+            out[r["ip"]] = (r["city"], r["country"], r["lat"], r["lon"])
     return out
 
 
 def new_run_id(kind: str) -> str:
-    return f"{kind}-{time.strftime('%Y%m%d-%H%M%S')}"
+    """The run's ONE name, e.g. 15-09-2026-indrun-16-42-07: the run id in
+    every table, the folder under output/runs/, and the prefix of every file
+    the run writes. Day-first as the user reads dates; the time (to the
+    second) keeps two runs apart."""
+    t = time.localtime()
+    return (f"{time.strftime('%d-%m-%Y', t)}-{kind}-"
+            f"{time.strftime('%H-%M-%S', t)}")
+
+
+_ID_NEW = re.compile(r"^(\d{2})-(\d{2})-(\d{4})-.+-(\d{2})-(\d{2})-(\d{2})$")
+_ID_OLD = re.compile(r"-(\d{8})-(\d{6})$")          # indrun-20260907-181653
+
+
+def run_sort_key(run_id: str) -> str:
+    """Chronological sort key for run ids of both spellings. Day-first names
+    do not sort as text (01-10-2026 < 15-09-2026), so anything that means
+    "oldest" / "latest" orders through this, never ORDER BY run_id."""
+    m = _ID_NEW.match(run_id)
+    if m:
+        d, mo, y, hh, mm, ss = m.groups()
+        return f"{y}{mo}{d}{hh}{mm}{ss}|{run_id}"
+    m = _ID_OLD.search(run_id)
+    if m:
+        return f"{m.group(1)}{m.group(2)}|{run_id}"
+    return f"|{run_id}"

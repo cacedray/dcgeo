@@ -30,20 +30,21 @@ OUTPUT.mkdir(parents=True, exist_ok=True)
 # --- OUTPUT: everything dcgeo produced -------------------------------------
 DB_PATH = Path(os.environ.get("DCGEO_DB", OUTPUT / "dcgeo.db"))
 
-# One folder per RUN, named after the run, holding everything SQLite spreads
-# across several files: <run>.db, its -wal/-shm, and the sibling comparator
-# <run>.truth.db. A run is then one thing to keep, copy or delete — 15 runs
-# loose in one folder was 38 files whose grouping you had to reconstruct by
-# eye. The flywheel DB (DB_PATH) is deliberately NOT in here: it is the one
-# piece of state that outlives every run.
+# One folder per RUN, named after the run (store/ledger.new_run_id:
+# 15-09-2026-indrun-16-42-07), holding EVERYTHING the run wrote, every file
+# prefixed with that name: <run>.db (+ -wal/-shm), <run>.truth.db,
+# <run>.report.txt/.json, <run>.decisions.csv/.decisions.manifest.json,
+# <run>.preload.csv/.vantages.csv. A run is then one thing to keep, copy or
+# delete — runs used to scatter over runs/, reports/ and decisions/ under
+# three different timestamps. The flywheel DB (DB_PATH) is deliberately NOT
+# in here: it is the one piece of state that outlives every run. context/ and
+# cache/ stay shared too — several runs read the same parts and resolutions.
 RUNS = Path(os.environ.get("DCGEO_RUNS", OUTPUT / "runs"))
 
 CONTEXT = Path(os.environ.get("DCGEO_CONTEXT", OUTPUT / "context"))
                                             # per-dump context files:
                                             # one row per hop occurrence
-REPORTS = OUTPUT / "reports"                # human-readable run reports
 CACHE = OUTPUT / "cache"                    # reverse-DNS resolution caches
-DECISIONS = OUTPUT / "decisions"            # per-run decision tables (CSV)
 
 # The COMPARATOR database (IPinfo epochs) lives in its OWN file so no scoring
 # code can even accidentally join against it — it is opened only by the
@@ -103,6 +104,13 @@ MIRROR_CREDS = Path(os.environ.get(
 MIRROR_IPINFO_BUCKET = os.environ.get("DCGEO_MIRROR_IPINFO", "ipinfo-full")
 MIRROR_ATLAS_BUCKET = os.environ.get("DCGEO_MIRROR_ATLAS", "ripe-atlas")
 
+# M-Lab scamper1 traceroutes (public GCS bucket — no credentials). A fetch
+# takes the MLAB_HOURS before the window end, by the timestamp in each file
+# name. 24 because one M-Lab day was 3.1x the unique hop IPs of one Atlas
+# hour (retro runs, 2026-08-06); an hour of it would barely register.
+MLAB_HOURS = int(os.environ.get("DCGEO_MLAB_HOURS", "24"))
+MLAB_WORKERS = int(os.environ.get("DCGEO_MLAB_WORKERS", "16"))
+
 # Directories scanned when you don't pass a dump path (the picker in
 # collect/dumps.py). Each is searched RECURSIVELY, so DUMPS' per-source
 # subfolders are found and a flat folder (Downloads) still works. Separate
@@ -128,6 +136,19 @@ BGP_EXCLUDE_ASNS = frozenset(
         "DCGEO_BGP_EXCLUDE",
         "13194,13649,"                           # holdout-validated wrong
         "16509,14618,8075,15169,396982"          # AWS, AWS, Azure, Google, GCP
+    ).split(",") if a.strip())
+
+# The datacenter step (run/datacenter.py). A city claim reaches every
+# PeeringDB building within this radius: PeeringDB files buildings under
+# suburbs (Ashburn, Slough, Secaucus), and on the 15-09-2026 run exact
+# city names found a building for 74.4% of city claims vs 96.3% at 40 km.
+DC_RADIUS_KM = float(os.environ.get("DCGEO_DC_RADIUS_KM", "40"))
+# origin ASNs the datacenter step FLAGS, never drops (dc_watch_asn): by
+# default the fac_bgp exclusion list above, so a report can show the
+# numbers with and without clouds and the measured-wrong ASNs.
+DC_WATCH_ASNS = frozenset(
+    int(a) for a in os.environ.get(
+        "DCGEO_DC_WATCH", ",".join(str(a) for a in sorted(BGP_EXCLUDE_ASNS))
     ).split(",") if a.strip())
 
 # RIPE Atlas probe coordinates: a DATED archive like the rest (`fetch probes`
@@ -191,6 +212,11 @@ DISK_LOCK_KM = float(os.environ.get("DCGEO_DISK_LOCK_KM", str(DISK_STANDALONE_KM
 # ---------------------------------------------------------------------------
 VANTAGE_LAT = float(os.environ.get("DCGEO_VANTAGE_LAT", "51.3127"))
 VANTAGE_LON = float(os.environ.get("DCGEO_VANTAGE_LON", "9.4797"))
+# where our own scamper campaign machine stands (collect/sources/scamper.py):
+# DCGEO_SCAMPER_VANTAGE="lat,lon"; default the house vantage above (Kassel)
+SCAMPER_VANTAGE_LAT, SCAMPER_VANTAGE_LON = (
+    float(x) for x in os.environ.get(
+        "DCGEO_SCAMPER_VANTAGE", f"{VANTAGE_LAT},{VANTAGE_LON}").split(","))
 # shared-prefix prior (live traces): the first hops of the house's ISP stay
 # in the house metro until disk or names disagree. Applied as a WEAK
 # candidate (never a lock class) for hops within this RTT of the vantage.

@@ -11,6 +11,9 @@ fresh-world setup):
                   re-mine so the persisted lexicon includes late locks
     4. facility   rank PeeringDB buildings for confident gen-0 city locks
                   (brand/IXP certainty gate)
+    4b. datacenters  every city claim -> PeeringDB buildings, the plain
+                  cascade (near buildings -> exchange LAN -> origin AS):
+                  one / multiple / not-in-peeringdb / no-asn / none
     5. compare    comparator DB opened NOW, not earlier: IPinfo tiers
                   over all verdicts AND over locks only, the
                   IPinfo-independent IXP-LAN tier (dns side, no
@@ -34,9 +37,9 @@ from ..core import config
 from ..prerun import tables
 from ..hostname.domains import registered_domain
 from ..hostname.gazetteer import norm
-from ..collect import atlas, dumps as dumpmod
+from ..collect import dumps as dumpmod, preload
 from . import dialect, dialect_frozen
-from . import facility, lock, scoring
+from . import datacenter, facility, lock, scoring
 from .lock import _slim
 from ..compare import grade
 from ..core import text as t
@@ -177,12 +180,18 @@ def ixp_dns_tier(conn, verdicts: dict, host_by_ip: dict,
 # the pipeline
 # ----------------------------------------------------------------------
 def pipeline(conn, db_path: Path, args, mode: str,
-             indrun_inputs: dict | None = None) -> dict:
+             indrun_inputs: dict | None = None, run_id: str | None = None,
+             run_dir: Path | None = None) -> dict:
+    """`run_id` is the run's one name (indrun passes the name its folder
+    got); every file the run writes lands in `run_dir` prefixed with it —
+    default output/runs/<run_id>/ (the `run` protocol's DB lives elsewhere,
+    its report and decisions still get a run folder)."""
     _utf8_stdio()
     started = time.strftime("%Y-%m-%dT%H:%M:%S")
-    run_id = store.new_run_id(mode)
+    run_id = run_id or store.new_run_id(mode)
+    run_dir = Path(run_dir) if run_dir else config.RUNS / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
     timings: dict[str, float] = {}
-    config.REPORTS.mkdir(parents=True, exist_ok=True)
 
     # The reference place tables are not optional: without them the
     # hostname decoders read nothing and the run would quietly score with
@@ -195,22 +204,27 @@ def pipeline(conn, db_path: Path, args, mode: str,
             f"  city codes and CLLI heads from {tables.REFERENCE}.\n"
             f"  Build them once with:  python -m dcgeo reference --refresh")
 
-    if getattr(args, "dump", None) is None:
-        found = dumpmod.discover("traceroute")
-        if not found:
-            raise SystemExit("no traceroute dump found — pass --dump")
-        args.dump = found[0].path
-        _log(f"    traceroute  {Path(args.dump).name}  (newest of {len(found)})")
-    stem = Path(args.dump).stem.replace(".bz2", "")
     limit = getattr(args, "limit", 0)
+    traces = getattr(args, "traces", None)       # indrun: the preload stage
+    if traces is None:
+        # the `run` protocol still reads ONE Atlas dump: a one-part set
+        if getattr(args, "dump", None) is None:
+            found = dumpmod.discover("traceroute")
+            if not found:
+                raise SystemExit("no traceroute dump found — pass --dump")
+            args.dump = found[0].path
+            _log(f"    traceroute  {Path(args.dump).name}  "
+                 f"(newest of {len(found)})")
+        traces = preload.from_dump(args.dump, limit)
+    stem = traces.label
+    _log(f"    trace set -> {traces.write_files(run_dir / run_id)}")
 
     # ---------------- 1. pass 0: instruments ---------------------------
     _log("=== 1. pass 0 — instruments (graph + path disks, no cities) ===")
     t0 = time.monotonic()
-    p0 = pass0.build(conn, args.dump, limit,
+    p0 = pass0.build(conn, traces,
                      probes_path=getattr(args, "probes", None))
-    ips_set, n_traces = atlas.unique_hop_ips(args.dump, limit)
-    ips = sorted(ips_set)
+    ips = sorted(traces.hop_ips())
     timings["pass0"] = time.monotonic() - t0
     # the decision table: one row per unique hop IP, every stage from here
     # on records what it did with the IP (decision.py)
@@ -254,6 +268,15 @@ def pipeline(conn, db_path: Path, args, mode: str,
                                    table=table)
         timings["facility"] = time.monotonic() - t0
 
+    # ---------------- 4b. datacenters -----------------------------------
+    dc_stats: dict = {}
+    if not getattr(args, "no_datacenters", False):
+        _log("=== 4b. datacenters — every city claim -> PeeringDB buildings ===")
+        t0 = time.monotonic()
+        dc_stats = datacenter.stage(conn, verdicts, locks, n_ips=len(ips),
+                                    table=table)
+        timings["datacenters"] = time.monotonic() - t0
+
     # ---------------- 5. grade -----------------------------------------
     _log("=== 5. grade — truth opened AFTER prediction ===")
     t0 = time.monotonic()
@@ -285,9 +308,9 @@ def pipeline(conn, db_path: Path, args, mode: str,
     # ---------------- 6. the decision table ----------------------------
     _log("=== 6. decision table — one row per hop IP ===")
     t0 = time.monotonic()
-    dec = table.write(conn, verdicts, locks, manifest={
-        "mode": mode, "dump": Path(args.dump).name, "limit": limit,
-        "resolution": cache_note, "truth_epoch": epoch,
+    dec = table.write(conn, verdicts, locks, out_dir=run_dir, manifest={
+        "mode": mode, "dump": traces.label, "limit": limit,
+        "traces": traces.summary(), "resolution": cache_note, "truth_epoch": epoch,
         "truth_note": truth_note, "indrun_inputs": indrun_inputs})
     timings["decisions"] = time.monotonic() - t0
     _log(f"    {dec['rows']:,} rows × {dec['columns']} columns -> "
@@ -302,7 +325,7 @@ def pipeline(conn, db_path: Path, args, mode: str,
         "adjudication": dict(adjudication),
         "engine": "dcgeo", "version": __version__, "mode": mode,
         "run_id": run_id,
-        "dump": Path(args.dump).name, "limit": limit,
+        "dump": traces.label, "limit": limit, "traces": traces.summary(),
         "context": p0.get("context"), "graph": p0.get("graph"),
         "probes": p0.get("probes"),
         "resolver": resolver_stats, "cache": cache_note,
@@ -318,11 +341,12 @@ def pipeline(conn, db_path: Path, args, mode: str,
     }
     summary = _report(conn, args, manifest, ips, resolved, host_by_ip,
                       verdicts, locks, snapshots, tiers, fac_stats,
-                      appearances, started, stem, run_id, db_path)
+                      appearances, started, stem, run_id, db_path,
+                      run_dir, dc_stats=dc_stats)
     conn.execute(
         "INSERT INTO run_log(started,finished,dump,args,report_path,summary,"
         "manifest) VALUES (?,?,?,?,?,?,?)",
-        (started, time.strftime("%Y-%m-%dT%H:%M:%S"), Path(args.dump).name,
+        (started, time.strftime("%Y-%m-%dT%H:%M:%S"), traces.label,
          json.dumps({"engine": "dcgeo", "mode": mode, "limit": limit}),
          summary["report_path"], json.dumps(summary["headline"], default=str),
          json.dumps(manifest, default=str)))
@@ -335,9 +359,8 @@ def pipeline(conn, db_path: Path, args, mode: str,
 # ----------------------------------------------------------------------
 def _report(conn, args, manifest, ips, resolved, host_by_ip, verdicts,
             locks, snapshots, tiers, fac_stats, appearances, started,
-            stem, run_id, db_path) -> dict:
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    report_path = config.REPORTS / f"run_{stem}_{stamp}.txt"
+            stem, run_id, db_path, run_dir, dc_stats=None) -> dict:
+    report_path = run_dir / f"{run_id}.report.txt"
     lines: list[str] = []
 
     def out(s=""):
@@ -357,7 +380,11 @@ def _report(conn, args, manifest, ips, resolved, host_by_ip, verdicts,
     out(t.kv("mode", manifest["mode"] + (" — fresh world, mined dialects "
                                          "start EMPTY" if manifest["mode"] ==
                                          "indrun" else " — flywheel DB")))
-    out(t.kv("traceroute dump", manifest["dump"]))
+    out(t.kv("traceroutes", manifest["dump"]))
+    for p in manifest.get("traces") or []:
+        out(t.kv(f"  {p['source']}", f"{p['window']} · {p['obtained']} · "
+                 f"{p['traces']:,} traces"
+                 + (f" · {p['vantages']:,} vantages" if p["vantages"] else "")))
     out(t.kv("truth", f"epoch {manifest['truth']['epoch']} — "
              f"{manifest['truth']['note']} — AFTER prediction only"))
     ind = manifest.get("indrun_inputs")
@@ -426,6 +453,11 @@ def _report(conn, args, manifest, ips, resolved, host_by_ip, verdicts,
         for name, n in fac_stats.get("top_buildings", [])[:5]:
             out(t.kv("  top", f"{name}  ×{n:,}"))
 
+    if dc_stats:
+        out(t.section("4b. DATACENTERS (every city claim, run/datacenter.py)"))
+        for line in datacenter.render(dc_stats):
+            out(line)
+
     out(t.section("5. RESULTS BY TRUTH TIER (never blended)"))
     for name, tier in tiers.items():
         out("")
@@ -481,8 +513,6 @@ def _report(conn, args, manifest, ips, resolved, host_by_ip, verdicts,
     out(t.rule())
 
     report_path.write_text("\n".join(lines), encoding="utf-8")
-    (config.REPORTS / "latest.txt").write_text("\n".join(lines),
-                                                  encoding="utf-8")
     headline = {
         "run_id": run_id, "mode": manifest["mode"],
         "hop_ips": len(ips), "resolved": resolved,
@@ -491,6 +521,7 @@ def _report(conn, args, manifest, ips, resolved, host_by_ip, verdicts,
         "passes": snapshots, "dialect_rules": d["stored"],
         "facilities": {k: v for k, v in (fac_stats or {}).items()
                        if k != "certain_examples"},
+        "datacenters": dc_stats or {},
         "tiers": {name: grade.strip_rows(tier) for name, tier in tiers.items()},
         "decisions": manifest.get("decisions"),
         "decision_status": manifest.get("decision_status"),
@@ -518,4 +549,13 @@ def run(args) -> None:
             pdb_dump=found_pdb[0].path if found_pdb else None,
             bgp_tables=[found_bgp[0].path] if found_bgp else None,
             log=_log)
+    if getattr(args, "sources", None):
+        # a multi-source trace set, each part pinned where asked — the same
+        # preload stage indrun uses (collect/preload.py)
+        pins = preload.parse_pins(args.pin)
+        sources = [s.strip() for s in args.sources.split(",") if s.strip()]
+        _log(f"=== 0. preload — traceroutes ({', '.join(sources)}) ===")
+        args.traces = preload.build(sources, getattr(args, "limit", 0),
+                                    offline=args.offline, dump=args.dump,
+                                    pins=pins)
     pipeline(conn, db_path, args, mode="run")

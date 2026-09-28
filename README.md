@@ -55,3 +55,32 @@ python -m dcgeo init        # build references from PeeringDB
 python -m dcgeo find 80.81.192.1
 python -m dcgeo traceroute example.com
 ```
+
+## All start commands
+
+```powershell
+python canvas.py                         # the repo canvas (../repo-canvas) on localhost:5178
+
+python -m dcgeo info                     # knobs, paths, tools, DB counts
+python -m dcgeo init                     # build reference tables from PeeringDB (+BGP)
+python -m dcgeo dumps [kind]             # list the dump files dcgeo can find
+python -m dcgeo fetch [kind] [--dry]     # download the newest dumps
+python -m dcgeo reference [--refresh]    # reference place tables: sources, hashes, rows
+python -m dcgeo indrun [limit]           # independent run: fresh DB, empty dialects
+python -m dcgeo run [limit]              # flywheel run on the existing DB
+python -m dcgeo find <ip|hostname>       # one target: instruments, verdict, decision row
+python -m dcgeo explain <hostname>       # read a hostname label by label
+python -m dcgeo traceroute <target>      # live trace from the house vantage
+python -m dcgeo operator <domain>        # everything known about one operator's naming
+python -m dcgeo dialects [--mine]        # list (or re-mine) the dialect table
+python -m dcgeo stats                    # corpus + lock ledger statistics
+python -m dcgeo decisions [--export]     # per-IP decision table of a run
+python -m dcgeo datacenters              # replay city -> PeeringDB buildings on a run
+python -m dcgeo serve [--port 8080]      # HTTP API
+
+python -m unittest discover -s tests     # tests
+python campaign/make_targets.py          # Tranco -> IPv4 target list (see its docstring)
+python campaign/trace_campaign.py run    # scamper campaign on the probing VM
+```
+
+`python -m dcgeo <command> -h` lists every flag.

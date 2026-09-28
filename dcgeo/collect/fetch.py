@@ -5,6 +5,8 @@ package makes outgoing data-collection calls. The source URLs live in this
 file on purpose — this IS the outgoing surface.
 
     fetch_traceroute()  RIPE Atlas daily dumps -> newest traceroute-*.bz2
+    fetch_mlab()        M-Lab scamper1 traceroutes, the last MLAB_HOURS by
+                        file-name timestamp, from the public GCS bucket
     fetch_peeringdb()   CAIDA's daily PeeringDB mirror
     fetch_bgp()         RIS latest-bview.gz, then extract the
                         prefix->origin table (collect/bgp.extract_bview)
@@ -17,7 +19,7 @@ file on purpose — this IS the outgoing surface.
                         the mirror's download endpoint (see the mirror section below)
 
 Downloads land in dcgeo/input/dumps/<source>/ — one subfolder per source
-(atlas, peeringdb, bgp, probes, ipinfo), already in the dump picker's search
+(atlas, mlab, peeringdb, bgp, probes, ipinfo), already in the dump picker's search
 path and gitignored. A source whose newest snapshot is ALREADY LOCAL costs
 no network at all: `_have_today` answers from disk before the index is even
 listed, so re-running `fetch` on the same day is free. Files stream to
@@ -28,6 +30,7 @@ touching the network for more than listings.
 from __future__ import annotations
 
 import base64
+import csv
 import hashlib
 import hmac
 import json
@@ -38,6 +41,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -120,6 +124,12 @@ def _download(url: str, dest: Path, dry: bool) -> Path | None:
     if dry:
         _log(f"    WOULD download {url}\n      -> {dest}")
         return None
+    return _stream(url, dest)
+
+
+def _stream(url: str, dest: Path, quiet: bool = False) -> Path:
+    """GET url into dest via *.part, renamed only when complete. `quiet`
+    drops the per-file lines — M-Lab is ~10k small files, not one big one."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     t0 = time.monotonic()
@@ -131,13 +141,14 @@ def _download(url: str, dest: Path, dry: bool) -> Path | None:
         while chunk := r.read(1 << 20):
             fh.write(chunk)
             done += len(chunk)
-            if done - last >= (100 << 20):
+            if not quiet and done - last >= (100 << 20):
                 pct = f" ({done / total:.0%})" if total else ""
                 _log(f"      {done >> 20:,} MB{pct}")
                 last = done
     tmp.replace(dest)
-    _log(f"    downloaded {dest.name} ({done >> 20:,} MB, "
-         f"{time.monotonic() - t0:,.0f}s)")
+    if not quiet:
+        _log(f"    downloaded {dest.name} ({done >> 20:,} MB, "
+             f"{time.monotonic() - t0:,.0f}s)")
     return dest
 
 
@@ -159,6 +170,171 @@ def fetch_traceroute(dry=False) -> Path | None:
                              dest("atlas") / name, dry)
     raise SystemExit(f"[atlas] no traceroute file in the newest "
                      f"{min(5, len(days))} date dirs of {ATLAS_INDEX}")
+
+
+# ----------------------------------------------------------------------
+# M-Lab — the public Google Cloud Storage archive
+# ----------------------------------------------------------------------
+# archive-measurement-lab is world-readable: the JSON listing API and plain
+# object GETs both work without credentials, so there is no token to
+# configure. ndt/scamper1/ holds the traceroutes each M-Lab server runs back
+# toward its NDT clients (tracelb, MDA): one small .tgz per machine per
+# ~hour. Measured 2026-09-14: 9,997 files, 5.6 GB, 392 machines.
+#
+# The day FOLDER is not the trace date — the 09-14 folder carried 27
+# distinct filename hours — so a window is picked by the timestamp IN THE
+# NAME, across every folder it could touch (one day either side).
+GCS_API = "https://storage.googleapis.com/storage/v1/b/{bucket}/o"
+GCS_OBJECT = "https://storage.googleapis.com/{bucket}/{name}"
+MLAB_BUCKET = "archive-measurement-lab"
+MLAB_PREFIX = "ndt/scamper1/"
+MLAB_SITES = ("https://siteinfo.mlab-oti.measurementlab.net/v1/sites/"
+              "locations.json")
+_MLAB_STAMP = re.compile(r"/(\d{8}T\d{6})(?:\.\d+)?Z-scamper1-[^/]*\.tgz$")
+
+
+def gcs_list(bucket: str, prefix: str = "") -> list[tuple[str, str, int]]:
+    """(name, updated, size) for every object under prefix — anonymous."""
+    out, token = [], ""
+    while True:
+        q = {"prefix": prefix, "maxResults": "1000",
+             "fields": "items(name,updated,size),nextPageToken"}
+        if token:
+            q["pageToken"] = token
+        body = json.loads(_get_text(GCS_API.format(bucket=bucket) + "?"
+                                    + urllib.parse.urlencode(q)))
+        out += [(i["name"], i.get("updated", ""), int(i.get("size", 0)))
+                for i in body.get("items", [])]
+        token = body.get("nextPageToken")
+        if not token:
+            return out
+
+
+def gcs_get(bucket: str, name: str, dest: Path, tries: int = 3) -> Path:
+    """One object into dest (a no-op when dest exists). Transient failures
+    are retried with backoff; the last one propagates."""
+    if dest.exists():
+        return dest
+    url = GCS_OBJECT.format(bucket=bucket, name=urllib.parse.quote(name))
+    for attempt in range(tries):
+        try:
+            return _stream(url, dest, quiet=True)
+        except (urllib.error.URLError, OSError):
+            if attempt == tries - 1:
+                raise
+            time.sleep(2 ** attempt)
+
+
+def fetch_mlab_sites(dry=False) -> Path | None:
+    """M-Lab's public site list with coordinates (siteinfo v1, ~40 KB):
+    where each scamper1 vantage stands. One copy per day, reused."""
+    target = dest("mlab") / f"sites.{date.today().isoformat()}.json"
+    if target.exists():
+        return target
+    if dry:
+        _log(f"    WOULD download {MLAB_SITES}\n      -> {target}")
+        return None
+    return _stream(MLAB_SITES, target, quiet=True)
+
+
+def mlab_stamp(name: str) -> datetime | None:
+    """The UTC timestamp in a scamper1 archive name, or None."""
+    m = _MLAB_STAMP.search(name)
+    return (datetime.strptime(m.group(1), "%Y%m%dT%H%M%S")
+            .replace(tzinfo=timezone.utc) if m else None)
+
+
+def fetch_mlab(dry=False, end: datetime | None = None,
+               hours: int | None = None) -> Path | None:
+    """Every scamper1 archive stamped inside [end - hours, end) into
+    dumps/mlab/<folder date>/, plus the window's manifest CSV (object, stamp,
+    size, path relative to dumps/mlab, ok/failed) — the file a run reads.
+
+    `end` defaults to the top of the hour of the NEWEST archive that exists,
+    not the clock: uploads trail real time (measured 2026-09-15 13:36 UTC:
+    newest stamp 02:30, that hour still filling), so a window ending "now"
+    held ~13 h of data, not 24. The newest, partial hour is left out. A
+    naive datetime is taken as UTC. Local archives are never re-fetched, so
+    repeating a window, or sliding it, only downloads what is new."""
+    hours = hours or config.MLAB_HOURS
+    listed: dict[date, list] = {}
+
+    def folder(day: date) -> list[tuple[str, str, int]]:
+        if day not in listed:
+            listed[day] = gcs_list(MLAB_BUCKET,
+                                   f"{MLAB_PREFIX}{day:%Y/%m/%d}/")
+        return listed[day]
+
+    if end is None:
+        today = datetime.now(timezone.utc).date()
+        stamps = [ts for back in range(-1, 3)
+                  for name, _u, _s in folder(today - timedelta(days=back))
+                  if (ts := mlab_stamp(name))]
+        if not stamps:
+            raise SystemExit("[mlab] no scamper1 archive in the last 3 day "
+                             "folders")
+        end = max(stamps)
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    end = end.replace(minute=0, second=0, microsecond=0)
+    start = end - timedelta(hours=hours)
+    _log(f"[mlab] gs://{MLAB_BUCKET}/{MLAB_PREFIX}  {start:%Y-%m-%d %H:%M}"
+         f" -> {end:%Y-%m-%d %H:%M} UTC ({hours} h)")
+
+    wanted: dict[str, int] = {}
+    day = start.date() - timedelta(days=1)
+    while day <= end.date() + timedelta(days=1):
+        for name, _updated, size in folder(day):
+            ts = mlab_stamp(name)
+            if ts and start <= ts < end:
+                wanted[name] = size
+        day += timedelta(days=1)
+    if not wanted:
+        raise SystemExit("[mlab] no scamper1 archive stamped inside the "
+                         "window")
+
+    root = dest("mlab")
+
+    def local_path(name: str) -> Path:    # .../2026/09/14/x.tgz -> 2026-09-14/x.tgz
+        y, m, d, base = name[len(MLAB_PREFIX):].split("/")
+        return root / f"{y}-{m}-{d}" / base
+
+    todo = [n for n in sorted(wanted) if not local_path(n).exists()]
+    _log(f"    {len(wanted):,} archives ({sum(wanted.values()) / 1e9:,.2f} GB)"
+         f", {len(wanted) - len(todo):,} already local, {len(todo):,} to "
+         f"fetch ({sum(wanted[n] for n in todo) / 1e9:,.2f} GB)")
+    manifest = root / f"window_{start:%Y%m%dT%H}_{end:%Y%m%dT%H}.csv"
+    if dry:
+        _log(f"    WOULD download into {root}\n    WOULD write {manifest.name}")
+        return None
+
+    failed: dict[str, str] = {}
+    t0 = time.monotonic()
+    with ThreadPoolExecutor(max_workers=config.MLAB_WORKERS) as pool:
+        futs = {pool.submit(gcs_get, MLAB_BUCKET, n, local_path(n)): n
+                for n in todo}
+        for i, fut in enumerate(as_completed(futs), 1):
+            try:
+                fut.result()
+            except (urllib.error.URLError, OSError) as e:
+                failed[futs[fut]] = str(e)
+            if i % 500 == 0 or i == len(todo):
+                _log(f"      {i:,}/{len(todo):,} "
+                     f"({time.monotonic() - t0:,.0f}s)")
+    root.mkdir(parents=True, exist_ok=True)
+    with open(manifest, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["object", "stamp_utc", "size", "path", "status"])
+        for n in sorted(wanted):
+            w.writerow([n, f"{mlab_stamp(n):%Y-%m-%dT%H:%M:%S}", wanted[n],
+                        local_path(n).relative_to(root).as_posix(),
+                        "failed" if n in failed else "ok"])
+    if failed:
+        _log(f"[mlab] {len(failed):,} archives FAILED after retries — "
+             f"marked 'failed' in the manifest; re-run to fill them in")
+    _log(f"    manifest -> {manifest}")
+    fetch_mlab_sites()
+    return manifest
 
 
 def fetch_peeringdb(dry=False) -> Path | None:
@@ -400,10 +576,11 @@ def fetch_gazetteer(dry=False) -> Path | None:
 # ----------------------------------------------------------------------
 # dispatcher
 # ----------------------------------------------------------------------
-SOURCES = {"traceroute": fetch_traceroute, "peeringdb": fetch_peeringdb,
-           "bgp": fetch_bgp, "ipinfo": fetch_ipinfo, "probes": fetch_probes,
+SOURCES = {"traceroute": fetch_traceroute, "mlab": fetch_mlab,
+           "peeringdb": fetch_peeringdb, "bgp": fetch_bgp,
+           "ipinfo": fetch_ipinfo, "probes": fetch_probes,
            "gazetteer": fetch_gazetteer}
-ALIASES = {"atlas": "traceroute", "geonames": "gazetteer",
+ALIASES = {"atlas": "traceroute", "m-lab": "mlab", "geonames": "gazetteer",
            "locode": "gazetteer"}
 
 
