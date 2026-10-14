@@ -4,7 +4,7 @@ One row per unique public hop IP of a run. Written by `dcgeo/run/decision.py` at
 
 Each stage fills only its own column group and never rewrites an earlier one. `find <ip>` renders the stored row. Empty cell = the stage had nothing to say (no hostname, no disk, never scored, ...). Adding a column is a documented change (edit `COLUMNS`, regenerate this file with `python -m dcgeo decisions --doc`); renaming one is not allowed.
 
-98 columns.
+110 columns.
 
 ## A · identity + instruments (pass 0, reverse-DNS)
 
@@ -148,6 +148,23 @@ Each stage fills only its own column group and never rewrites an earlier one. `f
 | `dc_names` | TEXT | their names, first 5, ' | '-joined |
 | `dc_as_in_peeringdb` | INTEGER | 1 = the origin AS has a PeeringDB network record; empty = no origin |
 | `dc_watch_asn` | INTEGER | 1 = origin AS on DC_WATCH_ASNS (clouds + fac_bgp measured-wrong); flagged, never dropped |
+
+## J · role + prior knowledge (the trace set's own targets; what the DB knew at run start)
+
+| column | type | meaning |
+|---|---|---|
+| `role` | TEXT | hop / destination / both — destination = answered as the target of a trace in this run's trace set; both = also answered as an intermediate hop of another trace |
+| `n_as_destination` | INTEGER | traces whose target this IP is and that it answered (once per trace; M-Lab: per link trace) |
+| `n_as_hop` | INTEGER | hop occurrences where this IP was NOT the trace's target |
+| `prior_seen` | INTEGER | 1 = an earlier run in this DB already held the IP (hostname corpus at run start); empty = fresh DB (indrun) |
+| `prior_locked` | INTEGER | 1 = an earlier run in this DB locked the IP; empty = fresh DB |
+| `prior_run` | TEXT | the run of that lock (the newest earlier one) |
+| `prior_lock_class` | TEXT | its lock class |
+| `prior_city` | TEXT | its city |
+| `prior_cc` | TEXT | its country |
+| `prior_lat` | REAL | its coordinates |
+| `prior_lon` | REAL |  |
+| `prior_dist_km` | REAL | distance from that lock to this run's claim (lat/lon of group F); empty when either is missing |
 
 ## Codes
 

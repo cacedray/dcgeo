@@ -8,7 +8,7 @@ humans, not parsers. This package turns it back into data, step by step:
     decode.py     token -> coded place, via the code systems (CLLI, ISO
                   3166-2 subdivision, IATA city, ISO 3166-1 country).
                   Carries NO place data: every code, name and coordinate
-                  comes from prerun/tables.py
+                  comes from prerun/read_place_tables.py
     places.py     one token -> ALL the located candidates it could mean (glue)
     domains.py    hostname -> the operator who named it (registered domain)
     parts.py      label -> structural meaning (interface, router role, ASN, ...)

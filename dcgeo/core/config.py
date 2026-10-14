@@ -235,7 +235,8 @@ DIALECT_MIN_HOLDOUT = int(os.environ.get("DCGEO_DIALECT_MIN_HOLDOUT", "2"))
 DIALECT_TOKEN_MIN_LEN = int(os.environ.get("DCGEO_DIALECT_TOKEN_LEN", "3"))
 
 # ---------------------------------------------------------------------------
-# Reference tables (prerun/tables.py, built by prerun/build.py).
+# Reference tables (prerun/read_place_tables.py, built by
+# prerun/build_place_tables.py).
 # Derived from published sources — GeoNames, UN/LOCODE, OpenTravelData —
 # and tracked under data/reference/ with a MANIFEST recording each source's
 # URL, sha256 and download date. No place data is written in code.

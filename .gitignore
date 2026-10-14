@@ -36,12 +36,20 @@ epochs_adjud_*.csv
 epochs_census.csv
 retro_rows_*.csv
 retro_ptr_src_*.csv
+# deep analysis 2026-10-10: its run folders (18 GB), run logs and the per-hop
+# "why unplaced" dump (17 MB); the compare_*.csv, the sims and the patch are
+# the evidence and stay tracked
+experiment/out/deep_2026-10-09/cache/
+experiment/out/deep_2026-10-09/logs/
+experiment/out/deep_2026-10-09/*.log
+experiment/out/deep_2026-10-09/kassel_unplaced_hops_reasons.csv
 # vantage-point measurement output (dcgeo/collect/remote/test.py writes
 # hops.csv beside itself); per-hop tables grow fast once the campaign runs
 dcgeo/collect/remote/*.csv
 # vantage campaign: make_targets.py output (Tranco + zdns cache), trace_campaign.py warts
 campaign/targets/
 campaign/run/
+campaign/hetzner/
 campaign/pilot/
 # home-vantage campaign: regenerable bulk (Tranco cache, per-trace events)
 campaign_tranco.zip

@@ -58,6 +58,7 @@ GROUPS = {
     "G": "facility (gen-0 city locks at/above the facility floor)",
     "H": "comparison — IPinfo, opened after prediction (cmp_*)",
     "I": "datacenter (every city claim -> PeeringDB buildings, run/datacenter.py)",
+    "J": "role + prior knowledge (the trace set's own targets; what the DB knew at run start)",
 }
 
 # (group, column, SQL type, meaning). Order = CSV column order.
@@ -169,6 +170,18 @@ COLUMNS = [
     ("I", "dc_names", "TEXT", "their names, first 5, ' | '-joined"),
     ("I", "dc_as_in_peeringdb", "INTEGER", "1 = the origin AS has a PeeringDB network record; empty = no origin"),
     ("I", "dc_watch_asn", "INTEGER", "1 = origin AS on DC_WATCH_ASNS (clouds + fac_bgp measured-wrong); flagged, never dropped"),
+    ("J", "role", "TEXT", "hop / destination / both — destination = answered as the target of a trace in this run's trace set; both = also answered as an intermediate hop of another trace"),
+    ("J", "n_as_destination", "INTEGER", "traces whose target this IP is and that it answered (once per trace; M-Lab: per link trace)"),
+    ("J", "n_as_hop", "INTEGER", "hop occurrences where this IP was NOT the trace's target"),
+    ("J", "prior_seen", "INTEGER", "1 = an earlier run in this DB already held the IP (hostname corpus at run start); empty = fresh DB (indrun)"),
+    ("J", "prior_locked", "INTEGER", "1 = an earlier run in this DB locked the IP; empty = fresh DB"),
+    ("J", "prior_run", "TEXT", "the run of that lock (the newest earlier one)"),
+    ("J", "prior_lock_class", "TEXT", "its lock class"),
+    ("J", "prior_city", "TEXT", "its city"),
+    ("J", "prior_cc", "TEXT", "its country"),
+    ("J", "prior_lat", "REAL", "its coordinates"),
+    ("J", "prior_lon", "REAL", ""),
+    ("J", "prior_dist_km", "REAL", "distance from that lock to this run's claim (lat/lon of group F); empty when either is missing"),
 ]
 NAMES = [c[1] for c in COLUMNS]
 _IDX = {n: i for i, n in enumerate(NAMES)}
@@ -248,8 +261,21 @@ class DecisionTable:
         self._fac: dict = {}                    # ip -> group G
         self._cmp: dict = {}                    # ip -> group H
         self._dc: dict = {}                     # ip -> group I
+        self._roles: dict = {}                  # ip -> (n_as_dst, n_as_hop)
+        self._prior: dict | None = None         # ledger.prior_state(); None = fresh
         self._nodes: dict | None = None
         self.cmp_epoch = None
+
+    # ------------------------------------------------------------------
+    # pass 0 — role in the trace set + what the DB knew at run start
+    # ------------------------------------------------------------------
+    def roles(self, roles: dict) -> None:
+        """roles = TraceSet.roles(): ip -> (n_as_destination, n_as_hop)."""
+        self._roles = roles
+
+    def prior(self, prior: dict | None) -> None:
+        """prior = store.ledger.prior_state() (None on a fresh DB)."""
+        self._prior = prior
 
     # ------------------------------------------------------------------
     # stage 2 — reverse-DNS
@@ -547,6 +573,22 @@ class DecisionTable:
         elif self.cmp_epoch:
             d["cmp_epoch"] = self.cmp_epoch
             d["cmp_adjudication"] = "no-ipinfo"
+        # ---- J: role + prior knowledge --------------------------------
+        n_dst, n_hop = self._roles.get(ip, (0, 0))
+        if n_dst or n_hop:
+            d["role"] = ("both" if n_dst and n_hop else
+                         "destination" if n_dst else "hop")
+            d["n_as_destination"], d["n_as_hop"] = n_dst, n_hop
+        if self._prior is not None:
+            d["prior_seen"] = int(ip in self._prior["seen"])
+            pl = self._prior["locks"].get(ip)
+            d["prior_locked"] = int(pl is not None)
+            if pl:
+                (d["prior_run"], d["prior_lock_class"], d["prior_city"],
+                 d["prior_cc"], d["prior_lat"], d["prior_lon"]) = pl
+                if None not in (pl[4], pl[5], d.get("lat"), d.get("lon")):
+                    d["prior_dist_km"] = _r(haversine_km(
+                        (pl[4], pl[5]), (d["lat"], d["lon"])), 1)
         row = []
         for n, cast in zip(NAMES, _CAST):
             x = d.get(n)

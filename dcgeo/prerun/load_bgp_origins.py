@@ -1,27 +1,10 @@
-"""BGP prefix -> origin-ASN: extract from a RIS bview, import into the DB.
+"""RIS bview (BGP table snapshot) -> prefix -> origin ASN -> DB.
 
-Two halves:
-
-`extract_bview()` streams a RIPE RIS bview (full routing-table snapshot,
-MRT TABLE_DUMP_V2, RFC 6396/8050) and majority-votes the origin ASN of
-every announced prefix across the collector's peers — a port of
-archive/experiment/scripts/bgp_origin.py (kept there as the frozen record). Stdlib-only.
-The LAST ASN of an AS_PATH is the network that originates the prefix;
-paths ending in an AS_SET cast no vote. MOAS prefixes keep their vote
-share so downstream can demand consensus (agreement < 1.0).
-
-`build()` loads such a table where the runtime can reach it:
-
-    prefix_origin table   (start, end, version, prefixlen, origin,
-                          agreement) — read via dbm.lpm() by the fac_bgp
-                          signal in run/facility.py: a bare IP's origin
-                          ASN -> netfac -> which buildings that network
-                          occupies in the verdict city.
-
-Rows are stored verbatim, contested prefixes included (agreement < 1.0);
-trusting only unanimous ones is the SIGNAL's policy, not the importer's.
-Re-importing replaces everything (a routing table is a snapshot, not a
-history).
+extract_bview() votes each prefix's origin across the collector's peers:
+the origin is the LAST ASN of the AS_PATH, a path ending in an AS_SET casts
+no vote. build() loads the result into prefix_origin. Contested prefixes
+are kept with agreement < 1.0; whether to trust them is the fac_bgp
+signal's call. Re-importing replaces all rows.
 """
 from __future__ import annotations
 
@@ -46,7 +29,7 @@ def _log(msg):
 
 
 # ----------------------------------------------------------------------
-# bview -> prefix,origin csv.gz  (port of archive/experiment/scripts/bgp_origin.py)
+# MRT parsing (RFC 6396, ADDPATH RFC 8050)
 # ----------------------------------------------------------------------
 MRT_TD2 = 13                       # TABLE_DUMP_V2
 SUB_PEER_INDEX = 1
@@ -62,8 +45,7 @@ SANITY = {                       # well-known prefixes -> expected origin
 
 
 def _origin_from_as_path(buf, off, alen):
-    """Origin ASN from an AS_PATH attribute value, or None if it ends in an
-    AS_SET / is empty. Segments: type(1) count(1) count*4B ASNs."""
+    """Origin ASN of an AS_PATH, or None if empty or ending in an AS_SET."""
     end = off + alen
     origin = None
     while off + 2 <= end:
@@ -82,7 +64,7 @@ def _origin_from_as_path(buf, off, alen):
 
 
 def _entry_origin(buf, off, alen):
-    """Scan one RIB entry's BGP attributes for AS_PATH (type 2)."""
+    """Origin ASN of one RIB entry (its AS_PATH attribute, type 2)."""
     end = off + alen
     while off + 3 <= end:
         flags = buf[off]
@@ -154,8 +136,8 @@ def _parse_bview(bview: Path, max_entries: int, meta: dict):
                 off += alen
                 if max_entries and sum(votes.values()) >= max_entries:
                     break
-            if plen == 0:                             # default route: a /0
-                continue                              # would LPM-match ALL
+            if plen == 0:                             # default route
+                continue
             yield version, _prefix_str(pfx, plen, version), votes, count
             if n % 200000 == 0:
                 _log(f"    ...{n:,} MRT records "
@@ -164,9 +146,9 @@ def _parse_bview(bview: Path, max_entries: int, meta: dict):
 
 
 def extract_bview(bview: Path, out: Path, max_entries: int = 16) -> dict:
-    """bview -> prefix,origin table (csv.gz + .meta.json). Returns the meta
-    dict; meta["sanity_ok"] is False when a well-known prefix resolved to the
-    wrong origin — do not trust such a table."""
+    """Write the prefix,origin table (csv.gz + .meta.json), return the meta.
+    meta["sanity_ok"] is False when a well-known prefix got the wrong
+    origin."""
     meta = {"dump": bview.name, "records": 0, "peers": None, "timestamp": None}
     t0 = time.monotonic()
     _log(f"    extracting {bview.name} (vote over up to "
@@ -227,11 +209,9 @@ def _read_table(path: Path):
 
 
 def build(conn, path=None) -> dict:
-    """Import prefix->origin table(s). `path` may be one file, a
-    ';'-joined pair, or a list — with TWO collectors (M5) a prefix is only
-    unanimous when both agree on the SAME origin at agreement 1.0; a
-    cross-collector mismatch is stored at agreement 0.5 (contested), so
-    the fac_bgp signal's unanimity gate skips it."""
+    """Load extracted table(s) into prefix_origin. `path`: one file, a
+    ';'-joined list or a list. Collectors that disagree on a prefix's
+    origin store it at agreement 0.5."""
     if path is None:
         paths = [config.BGP_ORIGINS]
     elif isinstance(path, (list, tuple)):
@@ -241,8 +221,8 @@ def build(conn, path=None) -> dict:
     for p in paths:
         if not p.exists():
             raise SystemExit(f"prefix->origin table not found: {p} "
-                             f"(fetch bgp / archive/experiment/scripts/bgp_origin.py, or "
-                             f"set DCGEO_BGP_ORIGINS)")
+                             f"(run `dcgeo fetch bgp` or set "
+                             f"DCGEO_BGP_ORIGINS)")
 
     merged, skipped = _read_table(paths[0])
     for p in paths[1:]:
@@ -254,7 +234,7 @@ def build(conn, path=None) -> dict:
                 merged[pfx] = (o2, a2)
             elif cur[0] == o2:
                 merged[pfx] = (o2, min(cur[1], a2))
-            else:                       # collectors disagree on the origin
+            else:
                 merged[pfx] = (cur[0], 0.5)
 
     conn.execute("DELETE FROM prefix_origin")
@@ -281,6 +261,6 @@ def build(conn, path=None) -> dict:
     dbm.set_meta(conn, "bgp_origins_source",
                  ";".join(str(p) for p in paths))
     conn.commit()
-    dbm.cache(conn, "plens").clear()  # lpm_exact caches stored prefix lengths
+    dbm.cache(conn, "plens").clear()  # lpm caches the stored prefix lengths
     return {"prefix_origin": n, "skipped": skipped + bad,
             "collectors": len(paths)}

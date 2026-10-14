@@ -46,7 +46,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from ..core import config
-from ..prerun import bgp as bgpmod
+from ..prerun import load_bgp_origins
 
 ATLAS_INDEX = "https://data-store.ripe.net/datasets/atlas-daily-dumps/"
 CAIDA_PDB = "https://publicdata.caida.org/datasets/peeringdb/{y}/{m:02d}/"
@@ -391,7 +391,7 @@ def fetch_bgp(dry=False, max_entries=0) -> Path | None:
     if bview is None:                                  # dry
         _log(f"    WOULD extract -> {table.name}")
         return None
-    meta = bgpmod.extract_bview(bview, table, max_entries)
+    meta = load_bgp_origins.extract_bview(bview, table, max_entries)
     if not meta["sanity_ok"]:
         _log("[bgp] KEEPING the table but sanity failed — check before use")
     return table

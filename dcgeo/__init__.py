@@ -28,10 +28,11 @@ THE PIPELINE (run/stages.py):
 THE MAP — one folder per stage of that pipeline:
 
     prerun/     STAGE 1, before any traceroute: the STATIC truths the world
-                publishes about itself. build.py derives the place tables
-                (GeoNames, UN/LOCODE, OpenTravelData) and tables.py reads
-                them; peeringdb.py the buildings and exchange LANs, bgp.py
-                prefix -> origin ASN, probes.py where the probes stand.
+                publishes about itself. build_place_tables.py derives the
+                place tables (GeoNames, UN/LOCODE, OpenTravelData) and
+                read_place_tables.py reads them; load_peeringdb.py the
+                buildings and exchange LANs, load_bgp_origins.py prefix ->
+                origin ASN, build_probe_disks.py where the probes stand.
     collect/    STAGE 2: the measurements come in. preload.py gathers the
                 run's traceroutes from every source in sources/ (Atlas,
                 M-Lab) into one trace set of CONTEXT parts; dumps.py finds
@@ -74,4 +75,4 @@ Then:        python -m dcgeo --help      (every command)
 Docs:        README.md · DECISION_TABLE.md
 """
 
-__version__ = "2.0.2"
+__version__ = "2.1.0"

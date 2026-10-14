@@ -16,8 +16,9 @@ public IPs, loads SQLite, and joins in what only the state DB knows:
     node.is_skeleton       high recurrence x degree (top-decile both)
     first/last_seen        the input files' dump dates
 
-Disk columns (disk_*, anycast_suspect) are filled by prerun/probes.py,
-distinct_anchor_cities by the lock loop — scoring output, not structure.
+Disk columns (disk_*, anycast_suspect) are filled by
+prerun/build_probe_disks.py, distinct_anchor_cities by the lock loop —
+scoring output, not structure.
 
 `merge_live` is what the batch path never had: a live trace from the house
 enters the SAME store — nodes/edges upserted, and the house disk

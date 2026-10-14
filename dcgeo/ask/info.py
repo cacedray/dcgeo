@@ -60,8 +60,8 @@ def run(args) -> None:
                             f"{config.DIALECT_MIN_ACC:.0%}"))
     w(t.kv("frozen poison", f"{len(poison_frozen.TOKENS)} tokens (measured "
                             f"{poison_frozen.MINED_EPOCH})"))
-    from ..prerun import tables
-    man = tables.manifest()
+    from ..prerun import read_place_tables
+    man = read_place_tables.manifest()
     if man:
         pol = man.get("policy", {})
         tab = man.get("tables", {})

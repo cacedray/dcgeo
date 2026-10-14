@@ -1,7 +1,7 @@
 """The reference tables: authoritative place data, read from files.
 
 Nothing in this module invents a place. Every row of every table below was
-derived from a published source by `prerun/build.py build`, which also
+derived from a published source by `prerun/build_place_tables.py`, which also
 writes `MANIFEST.json` next to the tables recording each source's URL,
 sha256, byte size and download date. This module only READS them.
 

@@ -98,8 +98,9 @@ group-bys over this table.
 
 ## Where the place data comes from
 
-No city, country or coordinate is written in code. `prerun/tables.py`
-reads four small tables that `prerun/build.py` derives from published
+No city, country or coordinate is written in code.
+`prerun/read_place_tables.py` reads four small tables that
+`prerun/build_place_tables.py` derives from published
 sources, and `data/reference/MANIFEST.json` records every source's URL,
 licence, byte size, sha256 and download date next to them:
 
@@ -245,9 +246,9 @@ stage shares.
 
 ```
 prerun/     STAGE 1 — the static truths, before any traceroute
-            build (derive the place tables) · tables (read them) ·
-            peeringdb (buildings, exchange LANs) · bgp (prefix -> origin) ·
-            probes (where the probes stand)
+            build_place_tables · read_place_tables · load_peeringdb
+            (buildings, exchange LANs) · load_bgp_origins (prefix ->
+            origin) · build_probe_disks (where the probes stand)
 collect/    STAGE 2 — the measurements come in
             preload (the run's trace set, one context part per source) ·
             sources/ (atlas, mlab, scamper) · dumps (find them) · fetch (download
@@ -298,6 +299,7 @@ Tests: `python -m unittest tests.test_engine tests.test_core`.
 
 | version | what |
 |---|---|
+| 2.1.0 | raw output for reports: decision-table group J — each IP's `role` in the trace set (hop / destination / both, from the traces' own targets) and what the DB knew at run start (`prior_*`: seen, locked, the old lock and its distance to this run's claim); `<run>.run.json` (identity, trace totals incl. reached, prior knowledge or null); `run --from <base run>` copies a base run's DB into the new run's own folder (warm start). No change to what locks |
 | 2.0.2 | the package laid out by PIPELINE STAGE instead of by kind of code: `prerun/` (static truths) -> `collect/` (measurements in) -> `run/` (the engine) -> `ask/` (questions), with `compare/` holding the comparator and `core` / `store` / `hostname` as the shared layers. The runtime folders split the same way: `input/` is what the world gave us, `output/` is what dcgeo made. v1 and its studies removed. No behaviour change |
 | 2.0.1 | every place constant moved out of code into `data/reference/`, derived from GeoNames, UN/LOCODE and OpenTravelData with a source manifest; the reading policy made explicit and measured |
 | 2.0.0 | one engine: the lock loop + dialects (the 2026-08 bootstrap rewrite) becomes `dcgeo`; the decision table (one row per hop IP, 89 columns); IPinfo demoted to a comparator adjudicated by physics; v1 removed (tag `v1.0-final`) |

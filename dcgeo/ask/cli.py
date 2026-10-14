@@ -150,13 +150,13 @@ def cmd_datacenters(args) -> None:
 
 def cmd_reference(args) -> None:
     """The reference tables: what is pinned, or rebuild them from source."""
-    from ..prerun import tables
-    from ..prerun import build as refbuild
+    from ..prerun import read_place_tables
+    from ..prerun import build_place_tables
     if args.refresh or args.dry:
-        refbuild.refresh(dry=args.dry, force=args.force)
+        build_place_tables.refresh(dry=args.dry, force=args.force)
         if args.dry:
             return
-    man = tables.manifest()
+    man = read_place_tables.manifest()
     if not man:
         raise SystemExit("no reference tables yet — run "
                          "`python -m dcgeo reference --refresh`")
@@ -166,7 +166,7 @@ def cmd_reference(args) -> None:
     from ..core import text as t
     print(t.title("dcgeo REFERENCE TABLES"))
     print(t.kv("built", man.get("built", "?")))
-    print(t.kv("directory", tables.REFERENCE))
+    print(t.kv("directory", read_place_tables.REFERENCE))
     print(t.section("SOURCES (downloaded, hashed, never hand-edited)"))
     for name, s_ in man.get("sources", {}).items():
         print(t.kv(name, s_["gives"]))
@@ -181,7 +181,7 @@ def cmd_reference(args) -> None:
     print(t.section("POLICY"))
     for k, v in man.get("policy", {}).items():
         print(t.kv(k, v))
-    missing = tables.missing()
+    missing = read_place_tables.missing()
     if missing:
         print(t.kv("MISSING", ", ".join(missing)))
     print(t.rule())
@@ -300,6 +300,10 @@ def main(argv=None) -> None:
                                     "dialects apply, gen-0 locks extend the "
                                     "ledger")
     common(rn, indrun=False)
+    rn.add_argument("--from", dest="from_run", default=None, metavar="BASE_RUN",
+                    help="warm start: copy this run's DB (a name under "
+                         "output/runs/, a run folder or a .db) into a new "
+                         "run folder and run there — the base stays untouched")
 
     fp = sub.add_parser("find", help="one IP/hostname: instruments, verdict, "
                                      "lock decision, operator dialects, the "

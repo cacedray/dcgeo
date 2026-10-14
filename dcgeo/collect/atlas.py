@@ -457,6 +457,56 @@ def ensure_graph_set(ctx_files: list[Path], label: str, limit: int = 0,
     return out_edges, out_nodes, out_disks
 
 
+def ensure_roles(ctx_files: list[Path], label: str, limit: int = 0,
+                 fresh: bool = False) -> Path:
+    """<label>.roles.tsv.gz next to the graph TSVs: per responding IP, how
+    often it answered AS its trace's target (n_as_destination, once per
+    trace) and how often as any other hop (n_as_hop). Counted from the
+    context rows' own dst field, so every source (Atlas, M-Lab, scamper)
+    marks its destinations without a target list. Re-derived when missing
+    or older than any of its parts."""
+    out = config.CONTEXT / f"{label}{_tag(limit)}.roles.tsv.gz"
+    if (not fresh and out.exists()
+            and max(c.stat().st_mtime for c in ctx_files) <= out.stat().st_mtime):
+        return out
+    t0 = time.monotonic()
+    as_dst: dict[str, int] = {}
+    as_hop: dict[str, int] = {}
+    for i, ctx in enumerate(ctx_files):
+        cur, counted = None, False
+        with gzip.open(ctx, "rt", encoding="utf-8", newline="\n") as fh:
+            for line in fh:
+                if not line or line[0] == "#":
+                    continue
+                f = line.split("\t", 7)
+                if len(f) < 8 or not f[6]:
+                    continue
+                if f[0] != cur:
+                    cur, counted = f[0], False
+                addr = f[6]
+                if addr == f[3]:
+                    if not counted:            # once per trace
+                        as_dst[addr] = as_dst.get(addr, 0) + 1
+                        counted = True
+                else:
+                    as_hop[addr] = as_hop.get(addr, 0) + 1
+    tmp = out.with_suffix(".tmp")
+    with gzip.open(tmp, "wt", encoding="utf-8", newline="\n") as fh:
+        fh.write("# ip\tn_as_destination\tn_as_hop\n")
+        for ip in sorted(as_dst.keys() | as_hop.keys()):
+            fh.write(f"{ip}\t{as_dst.get(ip, 0)}\t{as_hop.get(ip, 0)}\n")
+    tmp.replace(out)
+    print(f"    roles: {len(as_dst):,} destination IPs, "
+          f"{len(as_hop):,} hop IPs ({time.monotonic() - t0:,.0f}s)",
+          file=sys.stderr)
+    return out
+
+
+def read_roles(path: Path) -> dict[str, tuple[int, int]]:
+    """ip -> (n_as_destination, n_as_hop) from an ensure_roles file."""
+    return {f[0]: (int(f[1]), int(f[2])) for f in iter_graph_tsv(path)}
+
+
 def public_node_ips(nodes_tsv: Path) -> set[str]:
     """Every globally-routable IP in a node TSV — the unique hop IPs."""
     return {f[0] for f in iter_graph_tsv(nodes_tsv) if is_public(f[0])}

@@ -29,16 +29,16 @@ def build_references(conn, pdb_dump=None, bgp_tables=None, log=print) -> dict:
     """Fill the reference tables from the chosen dumps and load the frozen
     poison list. Used by init and indrun."""
     from ..hostname import gazetteer
-    from ..prerun import peeringdb
+    from ..prerun import load_peeringdb
     from ..hostname import poison_frozen
     out = {}
-    out["peeringdb"] = peeringdb.build(conn, pdb_dump)
+    out["peeringdb"] = load_peeringdb.build(conn, pdb_dump)
     out["gazetteer"] = gazetteer.build(conn)
     if bgp_tables:
-        from ..prerun import bgp
+        from ..prerun import load_bgp_origins
         existing = [p for p in bgp_tables if Path(p).exists()]
         if existing:
-            out["bgp"] = bgp.build(conn, existing)
+            out["bgp"] = load_bgp_origins.build(conn, existing)
         else:
             out["bgp"] = f"not found: {bgp_tables} — fac_bgp stays silent"
     out["poison_frozen"] = poison_frozen.load_into(conn)
@@ -105,3 +105,52 @@ def run_sort_key(run_id: str) -> str:
     if m:
         return f"{m.group(1)}{m.group(2)}|{run_id}"
     return f"|{run_id}"
+
+
+def prior_state(conn, run_id: str, ips) -> dict | None:
+    """What the DB knew BEFORE this run, read at its start (before reverse-
+    DNS upserts the corpus and before the lock loop re-mines the dialects).
+    None for a fresh world (indrun). Otherwise {meta, seen, locks}:
+    meta = counts at start; seen = this run's IPs already in the hostname
+    corpus (observation: every IP an earlier run held); locks = ip ->
+    (run_id, class, city, country, lat, lon) of the newest earlier lock."""
+    one = lambda sql, *a: conn.execute(sql, a).fetchone()[0]
+    n_obs = one("SELECT COUNT(*) FROM observation")
+    n_rules = one("SELECT COUNT(*) FROM dialect_rule")
+    ledger = {r[0]: r[1] for r in conn.execute(
+        "SELECT run_id, COUNT(*) FROM lock WHERE run_id != ? GROUP BY run_id",
+        (run_id,))}
+    if not (n_obs or n_rules or ledger):
+        return None
+    conn.execute("DROP TABLE IF EXISTS _prior_ips")
+    conn.execute("CREATE TEMP TABLE _prior_ips (ip TEXT PRIMARY KEY)")
+    conn.executemany("INSERT OR IGNORE INTO _prior_ips VALUES (?)",
+                     ((ip,) for ip in ips))
+    seen = {r[0] for r in conn.execute(
+        "SELECT o.ip FROM observation o JOIN _prior_ips p ON p.ip = o.ip")}
+    locks: dict = {}
+    rows = conn.execute(
+        "SELECT l.run_id, l.ip, l.class, l.city, l.country, l.lat, l.lon "
+        "FROM lock l JOIN _prior_ips p ON p.ip = l.ip WHERE l.run_id != ?",
+        (run_id,)).fetchall()
+    for r in sorted(rows, key=lambda r: run_sort_key(r[0])):   # newest wins
+        locks[r[1]] = (r[0], r[2], r[3], r[4], r[5], r[6])
+    conn.execute("DROP TABLE _prior_ips")
+    meta = {"observations": n_obs, "naming_rules_at_start": n_rules,
+            "ledger_locks_at_start": sum(ledger.values()),
+            "ledger_runs": dict(sorted(ledger.items(),
+                                       key=lambda kv: run_sort_key(kv[0])))}
+    return {"meta": meta, "seen": seen, "locks": locks}
+
+
+def copy_db(src: Path, dst: Path) -> None:
+    """A consistent copy of a run DB (SQLite's backup API — safe even with a
+    live WAL beside the source). The source is opened read-only."""
+    import sqlite3
+    s = sqlite3.connect(f"file:{Path(src).as_posix()}?mode=ro", uri=True)
+    d = sqlite3.connect(dst)
+    try:
+        s.backup(d, pages=65536)
+    finally:
+        d.close()
+        s.close()

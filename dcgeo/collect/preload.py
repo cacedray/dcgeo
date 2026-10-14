@@ -80,6 +80,11 @@ class TraceSet:
              f"{len(ips):,} unique public hop IPs")
         return ips
 
+    def roles(self) -> dict[str, tuple[int, int]]:
+        """ip -> (n_as_destination, n_as_hop) over every part's context."""
+        return atlas.read_roles(atlas.ensure_roles(self.contexts, self.label,
+                                                   self.limit))
+
     @property
     def occ_files(self) -> list[Path]:
         """Per-source node-count corrections graph.load applies, so every

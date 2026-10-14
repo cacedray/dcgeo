@@ -2,7 +2,7 @@
 
 This is the ONLY place place-data enters the system. It downloads the
 sources below into `dcgeo/input/reference_raw/` (gitignored), derives the
-four small tables `prerun/tables.py` reads, and writes MANIFEST.json
+four small tables `prerun/read_place_tables.py` reads, and writes MANIFEST.json
 recording each source's URL, sha256, size and download date next to them.
 
     GeoNames countryInfo.txt      ISO 3166-1 alpha-2/alpha-3, name,
@@ -39,7 +39,7 @@ import zipfile
 from pathlib import Path
 
 from ..core import config
-from . import tables as ref
+from . import read_place_tables
 from ..hostname.gazetteer import norm
 
 UA = {"User-Agent": "dcgeo/2.0 (research; +https://github.com/)"}
@@ -116,10 +116,10 @@ def _sha256(path: Path) -> str:
 # ---------------------------------------------------------------------------
 def download(dry: bool = False, force: bool = False) -> dict:
     """Fetch every source into RAW. Existing files are kept unless force."""
-    ref.RAW.mkdir(parents=True, exist_ok=True)
+    read_place_tables.RAW.mkdir(parents=True, exist_ok=True)
     got = {}
     for name, s in SOURCES.items():
-        dest = ref.RAW / s["file"]
+        dest = read_place_tables.RAW / s["file"]
         if dest.exists() and not force:
             _log(f"[{name}] already local: {dest.name} "
                  f"({dest.stat().st_size >> 20} MB)")
@@ -153,7 +153,7 @@ def _geonames_features() -> tuple[dict, dict]:
     Returns ({cc: [(norm_name, lat, lon, pop)]} for subdivisions,
              {cc: (lat, lon)} for countries). 1.7 GB of text, ~90 s.
     """
-    src = ref.RAW / SOURCES["geonames_all"]["file"]
+    src = read_place_tables.RAW / SOURCES["geonames_all"]["file"]
     if not src.exists():
         raise SystemExit(f"missing {src} — run `dcgeo reference --refresh`")
     from collections import defaultdict
@@ -205,12 +205,12 @@ def _name_hit(want: str, rows: list) -> tuple | None:
 
 def build() -> dict:
     """Derive the four tables + MANIFEST.json from the raw sources."""
-    ref.REFERENCE.mkdir(parents=True, exist_ok=True)
+    read_place_tables.REFERENCE.mkdir(parents=True, exist_ok=True)
     stats: dict = {}
     adm1, pcli = _geonames_features()
 
     # ---- countries ----------------------------------------------------
-    src = ref.RAW / SOURCES["geonames_countryinfo"]["file"]
+    src = read_place_tables.RAW / SOURCES["geonames_countryinfo"]["file"]
     countries = []
     with open(src, encoding="utf-8") as fh:
         for line in fh:
@@ -226,14 +226,14 @@ def build() -> dict:
                 "lat": f"{lat:.5f}" if lat is not None else "",
                 "lon": f"{lon:.5f}" if lon is not None else ""})
     countries.sort(key=lambda r: r["iso2"])
-    _write(ref.COUNTRIES_CSV,
+    _write(read_place_tables.COUNTRIES_CSV,
            ["iso2", "iso3", "name", "capital", "continent", "lat", "lon"],
            countries)
     stats["countries"] = {"rows": len(countries),
                           "with_coords": sum(1 for r in countries if r["lat"])}
 
     # ---- subdivisions (ISO 3166-2 codes + GeoNames coordinates) --------
-    src = ref.RAW / SOURCES["unlocode_subdivisions"]["file"]
+    src = read_place_tables.RAW / SOURCES["unlocode_subdivisions"]["file"]
     subs = []
     matched = 0
     with open(src, newline="", encoding="utf-8") as fh:
@@ -253,7 +253,7 @@ def build() -> dict:
                 "lon": f"{hit[2]:.5f}" if hit else "",
                 "population": hit[3] if hit else 0})
     subs.sort(key=lambda r: (r["cc"], r["code"]))
-    _write(ref.SUBDIVISIONS_CSV,
+    _write(read_place_tables.SUBDIVISIONS_CSV,
            ["cc", "code", "name", "type", "lat", "lon", "population"], subs)
     usable = sum(1 for r in subs
                  if len(r["code"]) >= config.REGION_MIN_LEN
@@ -262,7 +262,7 @@ def build() -> dict:
                              "usable_as_token": usable}
 
     # ---- IATA city (metro) codes --------------------------------------
-    src = ref.RAW / SOURCES["opentraveldata_por"]["file"]
+    src = read_place_tables.RAW / SOURCES["opentraveldata_por"]["file"]
     best: dict = {}
     with open(src, newline="", encoding="utf-8") as fh:
         for r in csv.DictReader(fh, delimiter="^"):
@@ -286,7 +286,7 @@ def build() -> dict:
             if code not in best or rank > float(best[code]["page_rank"]):
                 best[code] = row
     metro = [best[k] for k in sorted(best)]
-    _write(ref.METRO_CSV,
+    _write(read_place_tables.METRO_CSV,
            ["iata", "name", "cc", "lat", "lon", "page_rank"], metro)
     stats["metro_codes"] = {"rows": len(metro)}
 
@@ -305,7 +305,7 @@ def build() -> dict:
                      "lon": f"{hit[1]:.5f}" if hit else "",
                      "verified": "1" if hit else "0",
                      "source": "curated:observed-carrier-hostnames"})
-    _write(ref.CLLI_CSV,
+    _write(read_place_tables.CLLI_CSV,
            ["code", "city", "cc", "lat", "lon", "verified", "source"], clli)
     stats["clli_cities"] = {"rows": len(clli),
                             "verified": sum(1 for r in clli
@@ -315,9 +315,9 @@ def build() -> dict:
     man = {
         "built": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "dcgeo": __import__("dcgeo").__version__,
-        "note": "Derived by dcgeo/prerun/build.py from the sources "
-                "below. Do not hand-edit the CSVs; edit the builder and "
-                "re-run `python -m dcgeo reference --refresh`.",
+        "note": "Derived by dcgeo/prerun/build_place_tables.py from the "
+                "sources below. Do not hand-edit the CSVs; edit the "
+                "builder and re-run `python -m dcgeo reference --refresh`.",
         "sources": {},
         "tables": stats,
         "policy": {
@@ -328,7 +328,7 @@ def build() -> dict:
         },
     }
     for name, s in SOURCES.items():
-        p = ref.RAW / s["file"]
+        p = read_place_tables.RAW / s["file"]
         man["sources"][name] = {
             "url": s["url"], "license": s["license"], "gives": s["gives"],
             "file": s["file"],
@@ -338,14 +338,16 @@ def build() -> dict:
                                          time.localtime(p.stat().st_mtime))
                            if p.exists() else None),
         }
-    ref.clear_cache()
-    man["policy"]["metro_readable"] = len(ref.metro_codes())
-    man["policy"]["region_readable"] = len(ref.subdivisions_by_code())
-    ref.MANIFEST.write_text(json.dumps(man, indent=2) + "\n", encoding="utf-8")
-    ref.clear_cache()
+    read_place_tables.clear_cache()
+    man["policy"]["metro_readable"] = len(read_place_tables.metro_codes())
+    man["policy"]["region_readable"] = len(
+        read_place_tables.subdivisions_by_code())
+    read_place_tables.MANIFEST.write_text(json.dumps(man, indent=2) + "\n",
+                                          encoding="utf-8")
+    read_place_tables.clear_cache()
     for k, v in stats.items():
         _log(f"    {k}: {v}")
-    _log(f"    manifest -> {ref.MANIFEST}")
+    _log(f"    manifest -> {read_place_tables.MANIFEST}")
     return man
 
 

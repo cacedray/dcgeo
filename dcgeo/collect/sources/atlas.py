@@ -2,11 +2,11 @@
 
 The dump is the newest hourly file RIPE publishes (fetched when it is not
 local yet), the newest local one when offline, or exactly the pinned path.
-Atlas probes are located by the RIPE probe archive (prerun/probes.py), so
-this part brings no vantages of its own. Atlas is slot 0: its trace_ids stay
-the dump's line numbers, and an Atlas-only trace set is labeled like the old
-single dump — same context, graph and rDNS cache files as before sources
-existed.
+Atlas probes are located by the RIPE probe archive
+(prerun/build_probe_disks.py), so this part brings no vantages of its own.
+Atlas is slot 0: its trace_ids stay the dump's line numbers, and an
+Atlas-only trace set is labeled like the old single dump — same context,
+graph and rDNS cache files as before sources existed.
 """
 from __future__ import annotations
 

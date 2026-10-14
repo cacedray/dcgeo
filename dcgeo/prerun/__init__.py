@@ -4,12 +4,16 @@ What the world publishes about itself: places, buildings, exchanges,
 address ownership, where the probes stand. Built once from published
 dumps, then reused by every run — nothing here depends on a measurement.
 
-    build.py      `dcgeo reference` — the ONLY place place-data enters the
-                  system: GeoNames, UN/LOCODE and OpenTravelData -> the four
-                  small tables + MANIFEST.json (source URL, sha256, date)
-    places.py     reads those tables: countries, ISO 3166-2 subdivisions,
-                  IATA city codes, CLLI. Invents nothing.
-    peeringdb.py  facilities (the buildings), exchange peering LANs, orgs
-    bgp.py        prefix -> origin ASN, from a RIS latest-bview
-    probes.py     RIPE probe coordinates -> per-IP path disks, anycast flags
+    build_place_tables.py  downloads GeoNames, UN/LOCODE and OpenTravelData
+                           and builds the four place CSVs plus
+                           MANIFEST.json (`dcgeo reference --refresh`)
+    read_place_tables.py   reads those CSVs: countries, subdivisions, metro
+                           codes, CLLI
+    load_peeringdb.py      PeeringDB dump → DB tables (facilities, netfac,
+                           network, ixfac, IXP prefixes)
+    load_bgp_origins.py    parses a RIS bview snapshot into a prefix →
+                           origin-AS table, then loads it into the DB
+    build_probe_disks.py   probe locations + per-IP RTTs → a distance
+                           circle around the probe for each IP, plus
+                           anycast flags
 """

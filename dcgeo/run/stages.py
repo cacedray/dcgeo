@@ -34,7 +34,7 @@ from pathlib import Path
 
 from .. import __version__
 from ..core import config
-from ..prerun import tables
+from ..prerun import read_place_tables
 from ..hostname.domains import registered_domain
 from ..hostname.gazetteer import norm
 from ..collect import dumps as dumpmod, preload
@@ -196,12 +196,12 @@ def pipeline(conn, db_path: Path, args, mode: str,
     # The reference place tables are not optional: without them the
     # hostname decoders read nothing and the run would quietly score with
     # half a lexicon. Abort loudly instead (the audit's F13 rule).
-    missing = tables.missing()
+    missing = read_place_tables.missing()
     if missing:
         raise SystemExit(
             f"\n  ABORT: reference tables missing ({', '.join(missing)}).\n"
             f"  The decoders read countries, ISO 3166-2 subdivisions, IATA\n"
-            f"  city codes and CLLI heads from {tables.REFERENCE}.\n"
+            f"  city codes and CLLI heads from {read_place_tables.REFERENCE}.\n"
             f"  Build them once with:  python -m dcgeo reference --refresh")
 
     limit = getattr(args, "limit", 0)
@@ -229,6 +229,17 @@ def pipeline(conn, db_path: Path, args, mode: str,
     # the decision table: one row per unique hop IP, every stage from here
     # on records what it did with the IP (decision.py)
     table = decision.DecisionTable(run_id, ips)
+    # group J: each IP's role in this trace set, and what the DB knew about
+    # it BEFORE this run (read now: reverse-DNS upserts the corpus and the
+    # lock loop re-mines the dialects)
+    table.roles(traces.roles())
+    prior = store.prior_state(conn, run_id, ips)
+    table.prior(prior)
+    if prior:
+        m = prior["meta"]
+        _log(f"    prior: {m['naming_rules_at_start']:,} naming rules · "
+             f"{m['ledger_locks_at_start']:,} ledger locks · "
+             f"{len(prior['seen']):,} of these IPs already in the corpus")
 
     # ---------------- 2. reverse DNS -----------------------------------
     _log("=== 2. reverse-DNS (zdns, status recorded) ===")
@@ -339,6 +350,8 @@ def pipeline(conn, db_path: Path, args, mode: str,
         "indrun_inputs": indrun_inputs,
         "timings": {k: round(v, 1) for k, v in timings.items()},
     }
+    write_run_json(run_dir / f"{run_id}.run.json", run_id, mode, epoch,
+                   traces, prior, getattr(args, "from_run", None))
     summary = _report(conn, args, manifest, ips, resolved, host_by_ip,
                       verdicts, locks, snapshots, tiers, fac_stats,
                       appearances, started, stem, run_id, db_path,
@@ -352,6 +365,34 @@ def pipeline(conn, db_path: Path, args, mode: str,
          json.dumps(manifest, default=str)))
     conn.commit()
     return summary
+
+
+def write_run_json(path: Path, run_id: str, mode: str, epoch, traces,
+                   prior: dict | None, base_run: str | None) -> Path:
+    """<run>.run.json — the run's facts that are not per IP or per source:
+    identity, the trace-set totals, and the prior knowledge it started from
+    (null = fresh DB). Small and object-shaped on purpose; per-IP facts live
+    in decisions.csv, per-source ones in preload.csv."""
+    m = traces.meta
+    pm = (prior or {}).get("meta")
+    doc = {
+        "run_id": run_id, "mode": mode, "dcgeo": __version__,
+        "ipinfo_epoch": epoch,
+        "traces": {"traces": int(m.get("traces") or 0),
+                   "reached": int(m.get("reached_traces") or 0),
+                   "hop_slots": int(m.get("hop_slots") or 0),
+                   "no_reply": int(m.get("no_reply") or 0),
+                   "sources": m.get("sources") or []},
+        "prior": None if not pm else {
+            "base_run": base_run or (list(pm["ledger_runs"])[-1]
+                                     if pm["ledger_runs"] else None),
+            "naming_rules_at_start": pm["naming_rules_at_start"],
+            "ledger_locks_at_start": pm["ledger_locks_at_start"],
+            "ledger_runs": pm["ledger_runs"],
+            "corpus_ips_at_start": pm["observations"]},
+    }
+    path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+    return path
 
 
 # ----------------------------------------------------------------------
@@ -537,8 +578,40 @@ def _report(conn, args, manifest, ips, resolved, host_by_ip, verdicts,
 # ----------------------------------------------------------------------
 # the `run` protocol (flywheel on an existing v2 DB)
 # ----------------------------------------------------------------------
+def _base_db(ref: str) -> tuple[str, Path]:
+    """--from: a run name under output/runs/, a run folder, or a .db file
+    -> (base run name, its DB)."""
+    p = Path(ref)
+    if p.suffix == ".db" and p.exists():
+        return p.stem, p
+    folder = p if p.is_dir() else config.RUNS / ref
+    db = folder / f"{folder.name}.db"
+    if not db.exists():
+        raise SystemExit(f"--from {ref}: no run DB at {db}")
+    return folder.name, db
+
+
 def run(args) -> None:
-    db_path = Path(args.db) if args.db else config.DB_PATH
+    run_id = run_dir = None
+    if getattr(args, "from_run", None):
+        # a warm start: the base run's DB is COPIED into this run's own
+        # folder, so the base stays untouched and the folder holds the
+        # whole world the run worked in
+        if args.db:
+            raise SystemExit("--from makes the run its own DB copy; drop --db")
+        base_name, base_db = _base_db(args.from_run)
+        args.from_run = base_name
+        run_id = store.new_run_id("run")
+        run_dir = config.RUNS / run_id
+        run_dir.mkdir(parents=True, exist_ok=False)
+        db_path = run_dir / f"{run_id}.db"
+        t0 = time.monotonic()
+        store.copy_db(base_db, db_path)
+        _log(f"=== 0. warm start — {base_name} copied -> {db_path.name} "
+             f"({db_path.stat().st_size / 1e9:.2f} GB, "
+             f"{time.monotonic() - t0:,.0f}s) ===")
+    else:
+        db_path = Path(args.db) if args.db else config.DB_PATH
     conn = dbm.connect(db_path)
     if conn.execute("SELECT COUNT(*) c FROM gazetteer").fetchone()["c"] == 0:
         _log("=== 0. empty DB — building references (newest local dumps) ===")
@@ -558,4 +631,4 @@ def run(args) -> None:
         args.traces = preload.build(sources, getattr(args, "limit", 0),
                                     offline=args.offline, dump=args.dump,
                                     pins=pins)
-    pipeline(conn, db_path, args, mode="run")
+    pipeline(conn, db_path, args, mode="run", run_id=run_id, run_dir=run_dir)

@@ -25,7 +25,7 @@ from __future__ import annotations
 import sys
 
 from ..hostname import tokenize
-from ..prerun import probes as probesmod
+from ..prerun import build_probe_disks
 from ..collect.ptr import resolve_cached
 from .geometry import node_disk
 from ..store import db as dbm, graph
@@ -42,9 +42,9 @@ def build(conn, traces, probes_path=None) -> dict:
     Returns {graph:…, probes:…, context:…}."""
     gstats = graph.derive_set(conn, traces)
     _e, _n, disks_tsv = traces.ensure_graph()
-    pstats = probesmod.build(conn, disks_tsv, truth_map=None,
-                             probes_path=probes_path,
-                             vantages=traces.vantages)
+    pstats = build_probe_disks.build(conn, disks_tsv, truth_map=None,
+                                     probes_path=probes_path,
+                                     vantages=traces.vantages)
     if not pstats.get("probes"):
         _log("    WARNING: no probe coordinates — v2 locks REQUIRE the "
              "path disk; nothing will lock (fetch probes)")
