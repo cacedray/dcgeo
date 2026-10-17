@@ -80,9 +80,10 @@ def from_disk(conn, ip) -> list[Candidate]:
             or row["disk_radius_km"] is None
             or row["disk_radius_km"] > config.DISK_STANDALONE_KM):
         return []
-    from .geometry import nearest_city
-    hit = nearest_city(conn, row["disk_lat"], row["disk_lon"],
-                       row["disk_radius_km"])
+    from .geometry import metro_of, nearest_city
+    hit = metro_of(conn, nearest_city(conn, row["disk_lat"], row["disk_lon"],
+                                      row["disk_radius_km"]),
+                   row["disk_radius_km"])
     if hit is None:
         return []
     city, cc, lat, lon, d = hit

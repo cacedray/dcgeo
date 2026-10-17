@@ -232,7 +232,8 @@ def pipeline(conn, db_path: Path, args, mode: str,
     # group J: each IP's role in this trace set, and what the DB knew about
     # it BEFORE this run (read now: reverse-DNS upserts the corpus and the
     # lock loop re-mines the dialects)
-    table.roles(traces.roles())
+    roles = traces.roles()
+    table.roles(roles)
     prior = store.prior_state(conn, run_id, ips)
     table.prior(prior)
     if prior:
@@ -260,8 +261,10 @@ def pipeline(conn, db_path: Path, args, mode: str,
     # ---------------- 3. the lock loop ---------------------------------
     _log("=== 3. passes 1..N — lock loop + dialect write-back ===")
     t0 = time.monotonic()
+    dst_ips = {ip for ip, r in roles.items() if r and r[0]}
     locks, verdicts, snapshots = lock.run_passes(conn, ips, host_by_ip,
-                                                 run_id, table=table)
+                                                 run_id, table=table,
+                                                 dst_ips=dst_ips)
     store.write_locks(conn, run_id, locks)
     remine = dialect.mine(conn, locks, host_by_ip, run_id)
     _log(f"    final re-mine over the full ledger: {remine['stored']:,} "

@@ -103,14 +103,14 @@ COLUMNS = [
     ("B", "top3_p", "REAL", "its probability"),
     ("B", "fusion_formula", "TEXT", "the noisy-OR product as printed by the fuser"),
     # ---- C ---------------------------------------------------------------
-    ("C", "lock_class", "TEXT", "ixp / dns_airport / dns_clli / dns_locode / dns_city / dialect_rule / disk / neighbor; empty = never locked"),
+    ("C", "lock_class", "TEXT", "ixp / dns_airport / dns_clli / dns_city / dialect_rule / disk / neighbor (dns_locode before 2.2.0); empty = never locked"),
     ("C", "lock_generation", "INTEGER", "0 = class+disk or physics; 1 = inherited from a gen-0 neighbor"),
     ("C", "lock_pass", "INTEGER", "the pass that locked the IP"),
     ("C", "lock_T", "REAL", "the T floor of that pass"),
     ("C", "lock_token", "TEXT", "the hostname token of the class evidence (empty for ixp / disk / neighbor)"),
     ("C", "lock_detail", "TEXT", "the class evidence's note"),
     ("C", "lock_refused", "TEXT", "JSON list of refusal codes from the LAST gen-0 attempt (empty when locked): no-verdict, no-disk, outside-disk, class-outside-disk, city-fragment, airport-no-corroboration, below-T, no-class"),
-    ("C", "passes", "TEXT", "JSON list of [pass, T, p, city, result, codes] for every pass that fused this IP; result = lock:<class> / refused / inherit / inherit-refused"),
+    ("C", "passes", "TEXT", "JSON list of [pass, T, p, city, result, codes] for every pass that fused this IP; result = lock:<class> / refused / inherit / inherit-refused / raised:<class> (a rule mined later in the run raised the lock's p, same place)"),
     # ---- D ---------------------------------------------------------------
     ("D", "dialect_hits", "TEXT", "JSON list of [operator, token, city, cc, n, holdout] for every stored dialect rule the hostname matched"),
     ("D", "taught_tokens", "TEXT", "tokens of THIS IP's gen-0 lock that support a stored dialect rule (space-joined)"),
@@ -334,7 +334,9 @@ class DecisionTable:
             "lock_refused": list(reasons or ()),
         }
         if lock_row:
-            result = "inherit" if kind == "inherit" else f"lock:{lock_row['class']}"
+            result = ("inherit" if kind == "inherit" else
+                      f"raised:{lock_row['class']}" if kind == "upgrade" else
+                      f"lock:{lock_row['class']}")
         else:
             result = "inherit-refused" if kind == "inherit" else "refused"
         self._passes[ip].append([pass_no, T, v.get("probability"),

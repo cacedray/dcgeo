@@ -57,14 +57,14 @@ Each stage fills only its own column group and never rewrites an earlier one. `f
 
 | column | type | meaning |
 |---|---|---|
-| `lock_class` | TEXT | ixp / dns_airport / dns_clli / dns_locode / dns_city / dialect_rule / disk / neighbor; empty = never locked |
+| `lock_class` | TEXT | ixp / dns_airport / dns_clli / dns_city / dialect_rule / disk / neighbor (dns_locode before 2.2.0); empty = never locked |
 | `lock_generation` | INTEGER | 0 = class+disk or physics; 1 = inherited from a gen-0 neighbor |
 | `lock_pass` | INTEGER | the pass that locked the IP |
 | `lock_T` | REAL | the T floor of that pass |
 | `lock_token` | TEXT | the hostname token of the class evidence (empty for ixp / disk / neighbor) |
 | `lock_detail` | TEXT | the class evidence's note |
 | `lock_refused` | TEXT | JSON list of refusal codes from the LAST gen-0 attempt (empty when locked): no-verdict, no-disk, outside-disk, class-outside-disk, city-fragment, airport-no-corroboration, below-T, no-class |
-| `passes` | TEXT | JSON list of [pass, T, p, city, result, codes] for every pass that fused this IP; result = lock:<class> / refused / inherit / inherit-refused |
+| `passes` | TEXT | JSON list of [pass, T, p, city, result, codes] for every pass that fused this IP; result = lock:<class> / refused / inherit / inherit-refused / raised:<class> (a rule mined later in the run raised the lock's p, same place) |
 
 ## D · dialects
 

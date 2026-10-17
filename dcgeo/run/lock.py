@@ -76,15 +76,19 @@ def _slim(v: dict) -> dict:
     }
 
 
-def neighbor_pass(conn, anchors: dict, delta_ms: float | None = None) -> dict:
+def neighbor_pass(conn, anchors: dict, delta_ms: float | None = None,
+                  dst_ips: set | None = None) -> dict:
     """Walk the edge table once; for every non-anchor IP adjacent to an
     anchor, accumulate (anchor city, |delta_median|, n). The edge table
     already holds each pair's SIGNED delta distribution, so the gate reads
     |delta_median| <= the budget at any n (a pair seen once has a median too:
-    its single observation). Returns
+    its single observation). An IP in `dst_ips` (a traced destination)
+    gets config.NEIGHBOR_DST_DELTA_MS on its edges instead. Returns
     {ip: {"cities": {city_key: (city, cc, best_delta, n_obs)},
           "n_cities_any": int}}."""
     budget = config.NEIGHBOR_DELTA_MS if delta_ms is None else delta_ms
+    dst_ips = dst_ips or set()
+    dst_budget = max(budget, config.NEIGHBOR_DST_DELTA_MS)
     acc: dict = defaultdict(lambda: {"cities": {}, "any": set()})
     for r in conn.execute(
             "SELECT ip_a, ip_b, delta_median, delta_n, n_traces FROM edge"):
@@ -96,7 +100,8 @@ def neighbor_pass(conn, anchors: dict, delta_ms: float | None = None) -> dict:
             slot = acc[u]
             slot["any"].add(key)
             med = r["delta_median"]
-            if med is None or abs(med) > budget:
+            if med is None or abs(med) > (dst_budget if u in dst_ips
+                                          else budget):
                 continue
             cur = slot["cities"].get(key)
             n_obs = r["delta_n"] or r["n_traces"]
@@ -310,6 +315,69 @@ def score_ips(conn, ips, host_by_ip: dict, dialects: dict | None,
     return new
 
 
+def _rule_hits(dialects: dict | None, hostname: str | None) -> set:
+    """(operator, token, city) of every stored dialect rule the hostname
+    matches."""
+    if not hostname or not dialects:
+        return set()
+    op = registered_domain(hostname)
+    rules = dialects.get(op)
+    if not rules:
+        return set()
+    full, _w, _l = tokenize.geo_tokens(hostname)
+    return {(op, t, norm(rules[t]["city"] or "")) for t in full & set(rules)}
+
+
+def rule_set(dialects: dict | None) -> set:
+    """Every stored rule as (operator, token, city) — what upgrade_pass
+    compares against to find the NEW ones."""
+    return {(op, t, norm(r["city"] or ""))
+            for op, rules in (dialects or {}).items() for t, r in rules.items()}
+
+
+def upgrade_pass(conn, host_by_ip: dict, dialects: dict | None,
+                 old_rules: set, T: float, pass_no: int, verdicts: dict,
+                 locks: dict, table=None) -> int:
+    """Re-score locked IPs that a rule NEW since `old_rules` hits. When the
+    re-scored lock is stronger and names the same place (within METRO_KM),
+    the lock takes the higher p and keeps everything else: class,
+    generation and place are the evidence that qualified it and what it
+    teaches (an upgraded disk lock still supports the very rule that raised
+    it). Otherwise the old lock stands. Returns how many locks were
+    upgraded."""
+    new_rules = rule_set(dialects) - old_rules
+    if not config.LOCK_UPGRADE or not new_rules:
+        return 0
+    ops = {op for op, _t, _c in new_rules}
+    up = 0
+    for ip, old in locks.items():
+        host = host_by_ip.get(ip)
+        if not host or old["class"] == "dialect_rule" \
+                or registered_domain(host) not in ops \
+                or not (_rule_hits(dialects, host) & new_rules):
+            continue
+        cands = gather(conn, ip, host, dialects)
+        disk = node_disk(conn, ip)
+        v = scoring.fuse(cands, disk=disk)
+        L, _why = lock_decide(conn, v, cands, disk, host, T, pass_no)
+        # the rule itself must carry the new lock: a vetoed rule for another
+        # place still lends its country booster to the old verdict
+        if L is None or L["class"] != "dialect_rule" or L["p"] <= old["p"] \
+                or haversine_km((L["lat"], L["lon"]),
+                                (old["lat"], old["lon"])) > config.METRO_KM:
+            continue
+        old["detail"] = (f"{old['detail']} [p {old['p']:.2f} -> {L['p']:.2f}: "
+                         f"{L['class']} {L['token']}, pass {pass_no}]")
+        old["p"] = L["p"]
+        if ip in verdicts:
+            verdicts[ip] = {**verdicts[ip], "p": L["p"]}
+        if table is not None:
+            table.scored(ip, pass_no, T, cands, v, disk, old, [], kind="upgrade")
+        up += 1
+    _log(f"    pass {pass_no}: {up:,} locks raised by new dialect rules")
+    return up
+
+
 def anchor_map(locks: dict) -> dict:
     """Gen-0 locks in the shape v1's neighbor_pass expects
     {ip: (city_key, city, cc)}. Gen-1 rows never anchor."""
@@ -319,7 +387,8 @@ def anchor_map(locks: dict) -> dict:
 
 def inherit_pass(conn, host_by_ip: dict, dialects: dict | None,
                  verdicts: dict, locks: dict, T: float,
-                 pass_no: int, table=None) -> tuple[int, int]:
+                 pass_no: int, table=None,
+                 dst_ips: set | None = None) -> tuple[int, int]:
     """G=1: offer each unlocked IP adjacent to exactly ONE distinct gen-0
     anchor city (within the measured delta budget) that city as a weak
     candidate; lock as generation 1 only when the fused verdict AGREES with
@@ -327,7 +396,7 @@ def inherit_pass(conn, host_by_ip: dict, dialects: dict | None,
     Returns (new gen-1 locks, ambiguity flags). `table` records what the
     graph offered every adjacent IP and how each attempt ended."""
     anchors = anchor_map(locks)
-    neigh = neighbor_pass(conn, anchors)
+    neigh = neighbor_pass(conn, anchors, dst_ips=dst_ips)
     new = ambiguous = 0
     flags = []
     for ip, info in neigh.items():
@@ -354,13 +423,16 @@ def inherit_pass(conn, host_by_ip: dict, dialects: dict | None,
             verdicts[ip] = _slim(v)
         L = None
         why = None
+        # a G=1 lock is as likely as its measured gate set, not as its 0.45
+        # candidate (DEEP_ANALYSIS §3.1); unlocked IPs keep the fused p
+        p_lock = max(v.get("probability", 0.0), config.NEIGHBOR_LOCK_P)
         if disk is None:
             why = "no-disk"
         elif not v["located"] or not v.get("city"):
             why = "not-located"
         elif not city_match(v["city"], city):
             why = "disagrees"
-        elif v["probability"] < T:
+        elif p_lock < T:
             why = "below-T"
         else:
             vc = ((v["lat"], v["lon"]) if v.get("lat") is not None
@@ -370,7 +442,7 @@ def inherit_pass(conn, host_by_ip: dict, dialects: dict | None,
             else:
                 L = {"pass": pass_no, "generation": 1, "class": "neighbor",
                      "city": v["city"], "country": v["country"],
-                     "lat": vc[0], "lon": vc[1], "p": v["probability"],
+                     "lat": vc[0], "lon": vc[1], "p": p_lock,
                      "sources": v.get("sources", ()), "token": "",
                      "detail": f"G=1 from gen-0 anchor {city} "
                                f"Δ{delta:.2f} ms × {n_obs}"}
@@ -381,6 +453,7 @@ def inherit_pass(conn, host_by_ip: dict, dialects: dict | None,
                          [] if L else [why], kind="inherit")
         if L is None:
             continue
+        verdicts[ip] = {**verdicts.get(ip, _slim(v)), "p": p_lock}
         locks[ip] = L
         new += 1
     if flags:
@@ -398,7 +471,8 @@ def t_for(pass_no: int) -> float:
 
 
 def run_passes(conn, ips, host_by_ip: dict, run_id: str,
-               table=None) -> tuple[dict, dict, list]:
+               table=None, dst_ips: set | None = None
+               ) -> tuple[dict, dict, list]:
     """The whole lock loop: pass 1 (class+disk, stored dialects active if
     the DB has any) -> mine dialects from gen-0 locks -> passes 2..N with
     the grown lexicon + G=1 inheritance, until new locks flatten. Returns
@@ -423,6 +497,7 @@ def run_passes(conn, ips, host_by_ip: dict, run_id: str,
          f"({mined['candidates']:,} candidates)")
 
     for pass_no in range(2, config.MAX_PASSES + 1):
+        old_rules = rule_set(dialects)
         dialects = dialect.load(conn)
         T = t_for(pass_no)
         # only hops a new fact can move: operators that now have a dialect
@@ -436,8 +511,12 @@ def run_passes(conn, ips, host_by_ip: dict, run_id: str,
                              and T <= verdicts[ip]["p"] < prev_T))]
         new = score_ips(conn, affected, host_by_ip, dialects, T,
                         pass_no, verdicts, locks, log_every=0, table=table)
+        # before inheritance, so an upgraded lock anchors in this pass
+        upgrade_pass(conn, host_by_ip, dialects, old_rules, T, pass_no,
+                     verdicts, locks, table=table)
         n1, _amb = inherit_pass(conn, host_by_ip, dialects, verdicts,
-                                locks, T, pass_no, table=table)
+                                locks, T, pass_no, table=table,
+                                dst_ips=dst_ips)
         snapshots.append(_snapshot(pass_no, T, new, n1, locks))
         if new + n1 < max(1, int(config.STOP_FRAC * len(locks))):
             break

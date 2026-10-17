@@ -13,12 +13,14 @@ THE PIPELINE (run/stages.py):
               with status, IXP LAN + BGP origin per IP
     pass 1    LOCK = evidence class + probe disk + T floor (generation 0):
               ixp · dns_airport (needs a country token) · dns_clli ·
-              dns_locode · full dns_city word · dialect_rule; plus
-              physics-only locks (sound disk <= 100 km names the city)
+              full dns_city word · dialect_rule; plus physics-only
+              locks (sound disk <= 100 km names the metro)
     dialects  mine (operator, token) -> city from gen-0 locks ONLY,
               holdout-on-locks gated; persisted, so runs teach each other
-    pass 2+   T drops per schedule, dialects fire, G=1 inheritance from
-              gen-0 locks (single adjacent anchor city, |delta| <= 1 ms)
+    pass 2+   T drops per schedule, dialects fire (raising locks a new
+              rule agrees with), G=1 inheritance from gen-0 locks (single
+              adjacent anchor city, |delta| <= 1 ms; 2 ms into a traced
+              destination) at p >= 0.75
     facility  rank PeeringDB buildings for confident gen-0 city locks
     compare   IPinfo opened NOW: agreement at the claim's level and the
               physics adjudication (who lies inside the hop's disk)
@@ -75,4 +77,4 @@ Then:        python -m dcgeo --help      (every command)
 Docs:        README.md · DECISION_TABLE.md
 """
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"

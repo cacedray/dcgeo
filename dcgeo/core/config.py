@@ -164,6 +164,21 @@ KM_PER_MS = float(os.environ.get("DCGEO_KM_PER_MS", "100"))  # light in fiber, r
 # from_neighbor operating point (PATH_STRUCTURE_FINDINGS.md: <=1 ms ->
 # 60.4% within 40 km, median 7 km; accuracy FALLS with looser budgets)
 NEIGHBOR_DELTA_MS = float(os.environ.get("DCGEO_NEIGHBOR_DELTA", "1.0"))
+# the edge INTO a traced destination carries the host's echo-reply time, not
+# a router's: measured 2026-10-10 (experiment/md/DEEP_ANALYSIS_2026-10-10.md
+# §3.1) destination edges at 1-2 ms match IPinfo 80.8 %, hops only 75.7 %
+NEIGHBOR_DST_DELTA_MS = float(os.environ.get("DCGEO_NEIGHBOR_DST_DELTA", "2.0"))
+# probability of a G=1 lock that passed EVERY inheritance gate (one anchor
+# city, delta budget, agreeing verdict, inside the hop's own disk). The 0.45
+# candidate prior alone can never clear the 0.50 pass floor; the gate set
+# measures 86-92 % on hops (DEEP_ANALYSIS §3.1). 0 = stock behaviour.
+NEIGHBOR_LOCK_P = float(os.environ.get("DCGEO_NEIGHBOR_LOCK_P", "0.75"))
+# a lock made before a dialect rule existed is re-scored when a rule mined
+# later in the run hits its hostname, and takes the new lock when it is
+# stronger and names the same place (within METRO_KM). Without it NTT
+# frnkge13 stays a 0.55 disk lock beside its own 0.865 rule (DEEP_ANALYSIS
+# §3.8: 4.2 % of Kassel hop slots). 0 = locks are final, as before.
+LOCK_UPGRADE = int(os.environ.get("DCGEO_LOCK_UPGRADE", "1"))
 # probe-disk soundness slack (PIPELINE_AUDIT §1: raw validity 93.9%,
 # violations concentrated in anycast; slack absorbs coordinate fuzz)
 DISK_SLACK_KM = float(os.environ.get("DCGEO_DISK_SLACK_KM", "30"))
@@ -191,7 +206,10 @@ GEOMETRY_MERGE_KM = float(os.environ.get("DCGEO_GEOMETRY_MERGE_KM", "25"))
 # dns_country can corroborate but never lock alone.
 LOCK_CLASSES = frozenset(os.environ.get(
     "DCGEO_LOCK_CLASSES",
-    "ixp,dns_airport,dns_clli,dns_locode,dns_city,dialect_rule").split(","))
+    "ixp,dns_airport,dns_clli,dns_city,dialect_rule").split(","))
+# dns_locode left the lock classes 2026-10-10: in router names it is 72 %
+# right, in server names 2-6 % ("front", "delta", "dedic" read as
+# FR-ONT, ...). It corroborates; real router LOCODEs come back as dialects.
 # T = how strong THIS hop's fused evidence must be, per pass (pass k uses
 # entry k-1, the last entry repeats). The class+disk gate is the primary
 # filter, T is a floor under it. 0.55 admits a lone full city word in
@@ -233,6 +251,21 @@ DIALECT_PURITY = float(os.environ.get("DCGEO_DIALECT_PURITY", "0.8"))  # top-cit
 DIALECT_MIN_ACC = float(os.environ.get("DCGEO_DIALECT_MIN_ACC", "0.7"))  # holdout-on-locks
 DIALECT_MIN_HOLDOUT = int(os.environ.get("DCGEO_DIALECT_MIN_HOLDOUT", "2"))
 DIALECT_TOKEN_MIN_LEN = int(os.environ.get("DCGEO_DIALECT_TOKEN_LEN", "3"))
+# purity and holdout judge supporters by PLACE: a supporter agrees when its
+# lock lies within this many km of the rule's place. Physics locks name the
+# nearest known city, so one metro's locks carry suburb names (offenbach /
+# frankfurt am main / kelsterbach) and a NAME purity never reaches 80 % for
+# the busiest backbone codes (NTT frnkge, londen). 0 = by name, as before.
+DIALECT_PLACE_KM = float(os.environ.get("DCGEO_DIALECT_PLACE_KM", "40"))
+# a token on at least this share of the operator's corpus hostnames is the
+# naming skeleton, not a place (virginm "cable", telus "ipv", cogent
+# "atlas"): measured share > 0.9 -> 23 % right, <= 0.1 -> 91 %. 0 = off.
+DIALECT_STRUCT_SHARE = float(os.environ.get("DCGEO_DIALECT_STRUCT_SHARE", "0.7"))
+DIALECT_STRUCT_MIN_HOSTS = int(os.environ.get("DCGEO_DIALECT_STRUCT_MIN_HOSTS", "20"))
+# a physics-only lock names the METRO (the known city with the most
+# PeeringDB buildings within this many km of the nearest one), not the
+# airport suburb next to the probe. 0 = nearest city, as before.
+DISK_METRO_KM = float(os.environ.get("DCGEO_DISK_METRO_KM", "40"))
 
 # ---------------------------------------------------------------------------
 # Reference tables (prerun/read_place_tables.py, built by
@@ -297,7 +330,8 @@ PRIORS = {
     "ixp": 0.90,             # IP inside a PeeringDB exchange peering LAN
     "dialect_rule": 0.85,    # a stored per-operator dialect fired (run/dialect.py)
     "dns_clli": 0.80,        # 6-char CLLI code (bstnma = Boston, MA) — rare collisions
-    "dns_locode": 0.80,      # 5-char UN/LOCODE (usnyc) — rare collisions
+    "dns_locode": 0.45,      # 5-char UN/LOCODE (usnyc) — corroboration only
+                             # since 2026-10-10 (words: front, delta, dedic)
     "dns_airport": 0.62,     # IATA code of a city that hosts a datacenter (fra)
     "dns_city": 0.55,        # a city name written out in the hostname (frankfurt)
     "dns_metro": 0.48,       # IATA metro code (lon, par) — needs corroboration

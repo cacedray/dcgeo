@@ -13,6 +13,7 @@ reading in the decoders.
 """
 from __future__ import annotations
 
+from ..core import config
 from ..core.candidate import Candidate
 from ..store import db as dbm
 from . import decode, gazetteer
@@ -45,8 +46,12 @@ def token_candidates(conn, tok: str, use_gazetteer: bool = True,
     out: list[Candidate] = []
     if use_gazetteer:
         for g in gazetteer.lookup(conn, tok):
+            # the gazetteer stores each row's prior at build time; a LOCODE
+            # row reads the CURRENT prior so older DBs follow the policy
+            w = (config.PRIORS["dns_locode"] if g["type"] == "dns_locode"
+                 else g["weight"])
             out.append(Candidate(g["city"] or "", (g["country"] or "").upper(),
-                                 g["lat"], g["lon"], g["type"], g["weight"],
+                                 g["lat"], g["lon"], g["type"], w,
                                  tok, token=tok))
     out.extend(decode.decode_token(tok, whole_label=whole_label))
     return out

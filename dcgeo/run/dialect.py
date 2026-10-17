@@ -35,6 +35,7 @@ from collections import Counter, defaultdict
 
 from ..core import config
 from ..core.candidate import Candidate
+from ..core.text import haversine_km
 from ..hostname import tokenize
 from ..hostname.domains import registered_domain
 from ..hostname.gazetteer import norm
@@ -119,6 +120,8 @@ def mine(conn, run_locks: dict, host_by_ip: dict, run_id: str) -> dict:
 
     multi_probe = {r["ip"] for r in conn.execute(
         "SELECT ip FROM node WHERE n_probes >= 2")} if support else set()
+    skeleton = _structural(conn, host_by_ip, support)
+    fac = _fac_counts(conn)
 
     now = time.strftime("%Y-%m-%dT%H:%M:%S")
     rows = []
@@ -127,7 +130,15 @@ def mine(conn, run_locks: dict, host_by_ip: dict, run_id: str) -> dict:
         if len(sup) < config.DIALECT_MIN_N:
             continue
         n_candidates += 1
+        if (op, tok) in skeleton:
+            continue
         ips = sorted(sup)
+        if config.DIALECT_PLACE_KM and all(sup[ip][2] is not None
+                                           for ip in ips):
+            row = _place_rule(op, tok, sup, ips, multi_probe, fac, run_id, now)
+            if row:
+                rows.append(row)
+            continue
         keys = Counter((norm(sup[ip][0]), (sup[ip][1] or "").upper())
                        for ip in ips)
         (top_key, top_n), = keys.most_common(1)
@@ -167,6 +178,80 @@ def mine(conn, run_locks: dict, host_by_ip: dict, run_id: str) -> dict:
     conn.commit()
     return {"teach_locks": len(teach), "candidates": n_candidates,
             "stored": len(rows)}
+
+
+def _fac_counts(conn) -> dict:
+    from ..run.geometry import _fac_counts as fc
+    return fc(conn)
+
+
+def _top_place(pts: Counter):
+    """The coordinate with the most supporters within DIALECT_PLACE_KM, and
+    that mass. pts = Counter of (lat, lon) — locks share city coordinates,
+    so there are few distinct points per rule."""
+    best, bc = -1, None
+    for a in pts:
+        m = sum(n for b, n in pts.items()
+                if haversine_km(a, b) <= config.DIALECT_PLACE_KM)
+        if m > best:
+            best, bc = m, a
+    return bc, best
+
+
+def _place_rule(op, tok, sup, ips, multi_probe, fac, run_id, now):
+    """The rule row for one (op, tok) judged by PLACE, or None. Same gates
+    as the name path: n, purity, alternating holdout, holdout = top."""
+    R = config.DIALECT_PLACE_KM
+    pt = lambda ip: (sup[ip][2], sup[ip][3])      # noqa: E731
+    c, mass = _top_place(Counter(pt(ip) for ip in ips))
+    if mass / len(ips) < config.DIALECT_PURITY:
+        return None
+    train, hold = ips[0::2], ips[1::2]
+    tc, _ = _top_place(Counter(pt(ip) for ip in train))
+    if tc is None or len(hold) < config.DIALECT_MIN_HOLDOUT:
+        return None
+    ok = sum(1 for ip in hold if haversine_km(pt(ip), tc) <= R)
+    if ok / len(hold) < config.DIALECT_MIN_ACC or haversine_km(tc, c) > R:
+        return None
+    members = [sup[ip] for ip in ips if haversine_km(pt(ip), c) <= R]
+    names = Counter((m[0], (m[1] or "").upper()) for m in members)
+    # the place is named after its metro: the member name PeeringDB lists
+    # most buildings under, then the most common one
+    (city, cc), _n = max(names.items(), key=lambda kv: (
+        fac.get((norm(kv[0][0]), kv[0][1]), 0), kv[1]))
+    lats = sorted(m[2] for m in members)
+    lons = sorted(m[3] for m in members)
+    return (op, tok, city, cc or None, lats[len(lats) // 2],
+            lons[len(lons) // 2], len(ips),
+            sum(1 for ip in ips if ip in multi_probe),
+            round(mass / len(ips), 4), round(ok / len(hold), 4), len(hold),
+            run_id, now)
+
+
+def _structural(conn, host_by_ip: dict, support: dict) -> set:
+    """(op, tok) keys whose token sits on >= DIALECT_STRUCT_SHARE of the
+    operator's corpus hostnames — the naming skeleton, not a place."""
+    if not config.DIALECT_STRUCT_SHARE:
+        return set()
+    keys = {k for k, s in support.items() if len(s) >= config.DIALECT_MIN_N}
+    ops = {o for o, _t in keys}
+    if not ops:
+        return set()
+    hosts = {r["hostname"] for r in conn.execute(
+        "SELECT hostname FROM observation WHERE hostname IS NOT NULL")}
+    hosts.update(h for h in host_by_ip.values() if h)
+    n_op, n_tok = Counter(), Counter()
+    for h in hosts:
+        op = registered_domain(h)
+        if op not in ops:
+            continue
+        n_op[op] += 1
+        for t in tokenize.geo_tokens(h)[0]:
+            if (op, t) in keys:
+                n_tok[(op, t)] += 1
+    return {(o, t) for (o, t) in keys
+            if n_op[o] >= config.DIALECT_STRUCT_MIN_HOSTS
+            and n_tok[(o, t)] / n_op[o] >= config.DIALECT_STRUCT_SHARE}
 
 
 def top(conn, limit: int = 12) -> list[dict]:

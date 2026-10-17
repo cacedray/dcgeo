@@ -69,6 +69,39 @@ def city_coords(conn, city: str, country: str = ""):
     return _coord_map(conn).get((norm(city), (country or "").upper()))
 
 
+def _fac_counts(conn) -> dict:
+    """{(norm city, CC): number of PeeringDB buildings} — what makes a
+    metro a metro."""
+    c = dbm.cache(conn, "fac_counts")
+    if "map" not in c:
+        m: dict = defaultdict(int)
+        for r in conn.execute("SELECT city, country FROM facility "
+                              "WHERE city IS NOT NULL"):
+            m[(norm(r["city"]), (r["country"] or "").upper())] += 1
+        c["map"] = dict(m)
+    return c["map"]
+
+
+def metro_of(conn, hit, within_km: float):
+    """The metro a nearest-city hit belongs to: among known cities within
+    config.DISK_METRO_KM of it, the one with the most PeeringDB buildings
+    (Frankfurt, not Offenbach; London, not West Drayton). Same tuple shape
+    as nearest_city; the hit itself when nothing beats it."""
+    from ..core import config
+    if hit is None or not config.DISK_METRO_KM:
+        return hit
+    fc = _fac_counts(conn)
+    base = (hit[2], hit[3])
+    best = (fc.get((hit[0], hit[1]), 0), hit)
+    for (ncity, cc), (clat, clon) in _coord_map(conn).items():
+        n = fc.get((ncity, cc), 0)
+        if n <= best[0] or abs(clat - base[0]) > config.DISK_METRO_KM / 100.0 + 0.2:
+            continue
+        if haversine_km(base, (clat, clon)) <= config.DISK_METRO_KM:
+            best = (n, (ncity, cc, clat, clon, hit[4]))
+    return best[1]
+
+
 def nearest_city(conn, lat, lon, within_km: float):
     """The closest known city to a point, or None if nothing lies within
     `within_km`. Returns (city, cc, lat, lon, distance_km). Used by the

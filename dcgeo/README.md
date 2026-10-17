@@ -37,18 +37,24 @@ preload      every traceroute source -> one CONTEXT part each (Atlas hour:
               candidate, BGP origin
   └─ pass 1   LOCK = evidence class + probe disk + T floor  (generation 0)
               classes: ixp · dns_airport (needs a country token: fra+de)
-              · dns_clli · dns_locode · FULL dns_city word · dialect_rule;
-              physics-only locks: a sound disk ≤ 100 km names the nearest
-              city. IXP keeps its 0.90 as evidence — it must sit inside the
+              · dns_clli · FULL dns_city word · dialect_rule (dns_locode
+              only corroborates: it reads words like front/delta/dedic);
+              physics-only locks: a sound disk ≤ 100 km names the METRO
+              (most PeeringDB buildings within 40 km of the nearest city).
+              IXP keeps its 0.90 as evidence — it must sit inside the
               disk like everything else.
   └─ dialect  mine (operator, token) → city from GEN-0 LOCKS ONLY. Never
               from IPinfo, never from inherited cities, never from locks a
               dialect taught. Gates: n ≥ 5 supporters, purity ≥ 0.8,
-              holdout-ON-LOCKS ≥ 0.7. Persisted: runs teach each other.
-  └─ pass 2+  T drops per schedule; dialects fire; G=1 inheritance from
-              gen-0 locks (single adjacent anchor city, |Δmedian| ≤ 1 ms,
-              disk-checked). Gen-1 never anchors, never teaches. Stop on
-              flatten.
+              holdout-ON-LOCKS ≥ 0.7, both judged by PLACE (40 km), and
+              no rule for a token on ≥ 70 % of the operator's hostnames
+              (naming skeleton). Persisted: runs teach each other.
+  └─ pass 2+  T drops per schedule; dialects fire; a lock that a NEW rule
+              hits is re-scored and keeps the higher p (same place); G=1
+              inheritance from gen-0 locks (single adjacent anchor city,
+              |Δmedian| ≤ 1 ms, 2 ms on the edge into a traced
+              destination, disk-checked) locks at p ≥ 0.75. Gen-1 never
+              anchors, never teaches. Stop on flatten.
   └─ facility rank PeeringDB buildings for confident gen-0 city locks
               (brand / IXP-housing certainty gate)
   └─ datacenters  EVERY city claim -> PeeringDB buildings within 40 km:
@@ -229,8 +235,10 @@ is a new release, not a new day. Plus zdns via Docker for reverse-DNS.
 Every knob in `core/config.py` is env-overridable. The engine's:
 `DCGEO_T_SCHEDULE` (default `0.55,0.50,0.50`), `DCGEO_MAX_PASSES`,
 `DCGEO_STOP_FRAC`, `DCGEO_LOCK_CLASSES`, `DCGEO_DISK_LOCK_KM`,
-`DCGEO_DISK_SLACK_KM`, `DCGEO_NEIGHBOR_DELTA`, `DCGEO_DIALECT_MIN_N` /
-`_PURITY` / `_MIN_ACC` / `_MIN_HOLDOUT`, `DCGEO_VANTAGE_LAT` / `_LON`,
+`DCGEO_DISK_SLACK_KM`, `DCGEO_NEIGHBOR_DELTA`, `DCGEO_NEIGHBOR_DST_DELTA`,
+`DCGEO_NEIGHBOR_LOCK_P`, `DCGEO_LOCK_UPGRADE`, `DCGEO_DIALECT_MIN_N` /
+`_PURITY` / `_MIN_ACC` / `_MIN_HOLDOUT` / `_PLACE_KM` / `_STRUCT_SHARE` /
+`_STRUCT_MIN_HOSTS`, `DCGEO_DISK_METRO_KM`, `DCGEO_VANTAGE_LAT` / `_LON`,
 `DCGEO_PROBE_METRO_MS`; paths: `DCGEO_INPUT`, `DCGEO_OUTPUT`, `DCGEO_DB`,
 `DCGEO_TRUTH`, `DCGEO_DUMPS`, `DCGEO_DUMP_DIRS`, `DCGEO_GEONAMES`,
 `DCGEO_LOCODE`, `DCGEO_AIRPORTS`; snapshot pins (all unset by default —
@@ -293,12 +301,13 @@ not even a transitive one. Only `run/stages.py` (which sequences the
 compare stage) and `run/decision.py` (which records its outcome) import
 it, and both after the claim is already made.
 
-Tests: `python -m unittest tests.test_engine tests.test_core`.
+Tests: `python -m unittest tests.test_engine tests.test_core tests.test_deep_fixes`.
 
 ## Versions
 
 | version | what |
 |---|---|
+| 2.2.0 | the 2026-10-10 deep-analysis fixes (experiment/md/DEEP_ANALYSIS_2026-10-10.md §3), each with a knob back to stock: a G=1 lock that passed every gate locks at p ≥ 0.75 (`DCGEO_NEIGHBOR_LOCK_P`; the 0.45 candidate could never clear T 0.50); 2 ms budget on the edge into a traced destination (`DCGEO_NEIGHBOR_DST_DELTA`); dialect purity/holdout by place, 40 km (`DCGEO_DIALECT_PLACE_KM`); no rule for a token on ≥ 70 % of the operator's hostnames (`DCGEO_DIALECT_STRUCT_SHARE`); physics-only locks name the metro (`DCGEO_DISK_METRO_KM`); dns_locode corroboration-only (0.45, out of the lock classes); a lock that a rule mined later in the run hits keeps the higher p for the same place (`DCGEO_LOCK_UPGRADE`, `passes` result `raised:<class>`); zdns `"data": null` no longer crashes PTR reading |
 | 2.1.0 | raw output for reports: decision-table group J — each IP's `role` in the trace set (hop / destination / both, from the traces' own targets) and what the DB knew at run start (`prior_*`: seen, locked, the old lock and its distance to this run's claim); `<run>.run.json` (identity, trace totals incl. reached, prior knowledge or null); `run --from <base run>` copies a base run's DB into the new run's own folder (warm start). No change to what locks |
 | 2.0.2 | the package laid out by PIPELINE STAGE instead of by kind of code: `prerun/` (static truths) -> `collect/` (measurements in) -> `run/` (the engine) -> `ask/` (questions), with `compare/` holding the comparator and `core` / `store` / `hostname` as the shared layers. The runtime folders split the same way: `input/` is what the world gave us, `output/` is what dcgeo made. v1 and its studies removed. No behaviour change |
 | 2.0.1 | every place constant moved out of code into `data/reference/`, derived from GeoNames, UN/LOCODE and OpenTravelData with a source manifest; the reading policy made explicit and measured |

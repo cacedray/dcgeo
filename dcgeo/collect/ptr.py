@@ -67,8 +67,9 @@ TRANSIENT = {"TIMEOUT", "ITERATIVE_TIMEOUT", "SERVFAIL", "ERROR",
 
 def _ptr_answer(record) -> str | None:
     """The hostname inside one zdns PTR JSON record, or None."""
-    answers = (record.get("results", {}).get("PTR", {})
-               .get("data", {}).get("answers", []))
+    # zdns can emit "data": null — .get(k, {}) only covers a MISSING key
+    answers = (((record.get("results") or {}).get("PTR") or {})
+               .get("data") or {}).get("answers") or []
     for ans in answers:
         if ans.get("type") == "PTR" and ans.get("answer"):
             return ans["answer"].rstrip(".")
@@ -76,7 +77,7 @@ def _ptr_answer(record) -> str | None:
 
 
 def _ptr_status(record) -> str:
-    return (record.get("results", {}).get("PTR", {})
+    return (((record.get("results") or {}).get("PTR") or {})
             .get("status") or "ERROR").upper()
 
 
