@@ -26,8 +26,8 @@ queryable one; `find` renders the same row the batch wrote.
 Variable-length material (candidate lists, evidence units, passes,
 dialect hits, facility signals) lives in JSON columns so the fixed
 columns stay flat. Column names and codes are frozen in
-dcgeo/DECISION_TABLE.md (generated from COLUMNS below — tests/test_engine
-keeps the two in step): adding a column is a documented change, renaming
+dcgeo/DECISION_TABLE.md (generated from COLUMNS below — keep the two in
+step): adding a column is a documented change, renaming
 one is not allowed.
 """
 from __future__ import annotations

@@ -28,12 +28,10 @@ dcgeo/
 │                  target list, at home) and trace_campaign.py (scamper on
 │                  the probing machine). Their warts are the scamper source.
 │
-├─ report/         the run report from run folders: create_report.py
-│                  (one run per vantage), compare_runs.py (runs side by
-│                  side), hop_response.py (which TTLs answer, with rDNS).
-│                  Counting and formatting only; needs pandas + great_tables.
-│
-└─ tests/          python -m unittest discover -s tests
+└─ report/         the run report from run folders: create_report.py
+                   (one run per vantage), compare_runs.py (runs side by
+                   side), hop_response.py (which TTLs answer, with rDNS).
+                   Counting and formatting only; needs pandas + great_tables.
 ```
 
 ## Input dumps (not in the repo)
@@ -96,8 +94,6 @@ python campaign/trace_campaign.py run    # scamper campaign on the probing machi
 
 python report/create_report.py <report.json>    # run report, written next to report.json
 python report/compare_runs.py <compare.json>    # runs side by side
-
-python -m unittest discover -s tests     # tests
 ```
 
 `python -m dcgeo <command> -h` lists every flag.

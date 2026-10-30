@@ -56,7 +56,7 @@ STATUSES = ("locked-gen0", "locked-gen1", "verdict")
 MAX_IDS = 30          # dc_fac_ids keeps the 30 busiest buildings; dc_n counts all
 MAX_NAMES = 5
 # the decision columns this component fills (group I of decision.COLUMNS,
-# in the same order — test_engine keeps the two in step). Named here, not
+# in the same order — keep the two in step). Named here, not
 # imported from decision.py: that module reaches compare/, and nothing
 # that decides may (README, "Nothing that DECIDES can reach compare/").
 FIELDS = ("dc_bucket", "dc_via", "dc_as_links", "dc_n_near", "dc_n",

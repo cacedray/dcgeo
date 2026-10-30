@@ -301,8 +301,6 @@ not even a transitive one. Only `run/stages.py` (which sequences the
 compare stage) and `run/decision.py` (which records its outcome) import
 it, and both after the claim is already made.
 
-Tests: `python -m unittest tests.test_engine tests.test_core tests.test_deep_fixes`.
-
 ## Versions
 
 | version | what |
