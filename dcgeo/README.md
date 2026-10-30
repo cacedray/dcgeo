@@ -261,7 +261,7 @@ collect/    STAGE 2 — the measurements come in
             preload (the run's trace set, one context part per source) ·
             sources/ (atlas, mlab, scamper) · dumps (find them) · fetch (download
             them) · atlas (parse to context files) · ptr (zdns + status
-            cache) · remote/ (the standalone vantage-point script)
+            cache)
 run/        STAGE 3 — the engine
             pass0 (instruments) · signals · scoring (fusion) · lock (the
             gates, the pass loop) · dialect (+ dialect_frozen) · facility

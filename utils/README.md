@@ -6,9 +6,9 @@ HPC. One folder per image; the folder IS the build context.
 
 | folder | image | what it does | called by |
 |---|---|---|---|
-| `dcgeo-parse/` | `dcgeo-parse` | Rust. Atlas dump → hop IPs / destinations / context rows / graph TSVs, and IPinfo longest-prefix lookups. Minutes instead of half hours. | `dcgeo/ingest/atlas.py`, `ingest/ipinfo.py`, `store/graph.py` |
-| `zdns/` | `zdns-bp` | bulk reverse DNS (zmap's zdns — no Windows binary exists) | `dcgeo/ingest/ptr.py` |
-| `scamper/` | `scamper-bp` | `sc_warts2json`: warts → JSON (CAIDA Ark, our own campaign) | `dcgeo/collect/sources/scamper.py`, `experiment/scripts/{retro_runs,caida_pretest}.py` |
+| `dcgeo-parse/` | `dcgeo-parse` | Rust. Atlas dump → hop IPs / destinations / context rows / graph TSVs, and IPinfo longest-prefix lookups. Minutes instead of half hours. | `dcgeo/collect/atlas.py`, `compare/ipinfo.py`, `store/graph.py`, `prerun/build_probe_disks.py` |
+| `zdns/` | `zdns-bp` | bulk reverse DNS (zmap's zdns — no Windows binary exists) | `dcgeo/collect/ptr.py` |
+| `scamper/` | `scamper-bp` | `sc_warts2json`: warts → JSON (CAIDA Ark, our own campaign) | `dcgeo/collect/sources/scamper.py` |
 
 Build all three (once):
 
@@ -32,7 +32,7 @@ back to a `gethostbyaddr` thread pool). scamper-bp has no fallback: warts is a
 binary format with no Python reader here, so the CAIDA arm needs the image.
 
 M-Lab needs none of this — M-Lab archives scamper's JSON output, so
-`retro_runs._mlab_chunk` reads it with `tarfile` + `json.loads` directly.
+`dcgeo/collect/sources/mlab.py` reads it with `tarfile` + `json.loads` directly.
 
 Each folder's own README carries the detail: modes and measured timings for
 `dcgeo-parse`, resolver knobs and the recursive-vs-iterative measurement for

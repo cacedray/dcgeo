@@ -17,7 +17,6 @@ scores anything.
                 hop occurrence) + graph TSVs, via the dcgeo-parse helper
     ptr.py      bulk reverse-DNS (zdns in Docker; gethostbyaddr fallback)
                 with the status-carrying cache (resolve_cached)
-    remote/     the standalone vantage-point script, copied to a server
 
 A further traceroute source (CAIDA next) is one module in sources/: parse
 to the same context-file shape, register it, and the rest is unchanged.

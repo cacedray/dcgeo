@@ -10,71 +10,25 @@
 __pycache__/
 *.py[cod]
 
-# Derived experiment artifacts: big, regenerable, not evidence. The patterns
-# stay path-agnostic so they keep matching wherever an experiment is moved.
-#
-# per-IP tables + run logs (rtt_cities.py locate, dc_census.py)
-rtt_ip_city.csv
-**/out/*.log
-census_*_ip_city.csv
-census_*.parse.pkl.gz
-truth_arb_traces.jsonl.gz
-# dump-parse caches (coverage_matrix.py ~2min, path_structure.py ~4min incl.
-# the Rust passes); the .txt reports and the small matrix CSV are the evidence
-# and stay tracked
-covmat_*.hops.txt
-covmat_*.dsts.tsv
-pathstats_*.jsonl
-pathstats_*_anchors.tsv
-pathstats_*_uips.csv
-# per-row graded dumps from the truth-epoch study (truth_epochs.py) and the
-# retro era runs (retro_runs.py) — ~860 MB, regenerable from the run DBs on the
-# run machine; the *_summary.json / *_grade_*.json / digests are the evidence.
-# Plain CSV on purpose: these are meant to be opened and read.
-epochs_rows_*.csv
-epochs_adjud_*.csv
-epochs_census.csv
-retro_rows_*.csv
-retro_ptr_src_*.csv
-# deep analysis 2026-10-10: its run folders (18 GB), run logs and the per-hop
-# "why unplaced" dump (17 MB); the compare_*.csv, the sims and the patch are
-# the evidence and stay tracked
-experiment/out/deep_2026-10-09/cache/
-experiment/out/deep_2026-10-09/logs/
-experiment/out/deep_2026-10-09/*.log
-experiment/out/deep_2026-10-09/kassel_unplaced_hops_reasons.csv
-# vantage-point measurement output (dcgeo/collect/remote/test.py writes
-# hops.csv beside itself); per-hop tables grow fast once the campaign runs
-dcgeo/collect/remote/*.csv
-# vantage campaign: make_targets.py output (Tranco + zdns cache), trace_campaign.py warts
+# campaign/: make_targets.py output (Tranco + zdns cache) and
+# trace_campaign.py warts — big, regenerable, copied into
+# dcgeo/input/dumps/scamper/ when a run reads them
 campaign/targets/
 campaign/run/
-campaign/hetzner/
-campaign/pilot/
-# home-vantage campaign: regenerable bulk (Tranco cache, per-trace events)
-campaign_tranco.zip
-campaign_events.jsonl
-compare_events.jsonl
-compare_v2_scratch.db
-compare_v2_scratch.db-*
 
-# v2 scratch brains from the house-3k full compare (600+ MB, regenerable)
-full3k_v2_brain.db
-full3k_v2_brain.db-*
+# report/: the HTML is written next to its report.json
+report/*.html
 
 # dcgeo's own state and output. The engine writes both; git never sees them.
-# (These rules were dcgeo/.gitignore until 2026-09-07 — one ignore file per
-# repo beats a second one nested inside the package.)
 #
 #   input/   what the world gave us, re-downloadable: dated
-#            dumps/<source>/ snapshots (~20 GB) and reference_raw/
+#            dumps/<source>/ snapshots (~40 GB) and reference_raw/
 #            (GeoNames allCountries.zip alone is 421 MB)
 #   output/  what dcgeo made, re-derivable from input/: the flywheel DB,
 #            one folder per run (<run>.db + -wal/-shm + <run>.truth.db),
-#            Atlas context files, decision tables (decisions/<run_id>.csv,
-#            ~240 MB per full dump, + manifest), reports and resolution
-#            caches. Rebuild with: python -m dcgeo reference --refresh
-#            and python -m dcgeo --db <db> decisions --export
+#            frozen bases, Atlas context files, decision tables and
+#            resolution caches. Rebuild with: python -m dcgeo reference
+#            --refresh and python -m dcgeo --db <db> decisions --export
 dcgeo/input/
 dcgeo/output/
 dcgeo/**/*.db

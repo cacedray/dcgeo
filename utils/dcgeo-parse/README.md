@@ -9,7 +9,7 @@ fallbacks always remain the semantic reference):
 - **dsts mode**: same dump → one `dst_addr<TAB>count<TAB>responded` row per
   unique destination. The from-values alone cannot say which IPs were
   *targets*, so anything splitting intermediate hops from destinations needs
-  this (`experiment/coverage_matrix.py`). Skips the `result` array during
+  this. Skips the `result` array during
   deserialization, so it is faster than atlas mode: 64 s vs 77 s on the
   12.1M-traceroute 2026-07-23 dump (a Python equivalent took 392 s, and
   returned the identical 183,520 destinations).
