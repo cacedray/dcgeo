@@ -41,3 +41,11 @@ dcgeo/**/*.db-shm
 # daily, and a checkout that has them scores the same as this one. DATED
 # snapshots are the opposite case and must never land here — they belong in
 # dcgeo/input/dumps/<source>/, ignored by the dcgeo block above.
+
+# dcgeo2: downloaded inputs and everything a run produces
+dcgeo2/input/
+dcgeo2/output/
+dcgeo2/**/*.db
+dcgeo2/**/*.db-wal
+dcgeo2/**/*.db-shm
+dcgeo2/docker/dcgeo-parse/target/
