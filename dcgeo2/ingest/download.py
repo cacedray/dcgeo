@@ -5,8 +5,7 @@
     fetch_peeringdb()   PeeringDB via CAIDA's daily mirror
     fetch_bgp()         RIS latest-bview.gz, extracted to a prefix/origin table
     fetch_probes()      RIPE Atlas probe archive (probe coordinates)
-    fetch_ipinfo()      IPinfo snapshot (DCGEO_IPINFO_URL / IPINFO_TOKEN, or
-                        the IPinfo snapshot mirror with credentials)
+    fetch_ipinfo()      IPinfo snapshot (DCGEO_IPINFO_URL / IPINFO_TOKEN)
     fetch_gazetteer()   GeoNames cities15000 + UN/LOCODE into data/
 
 Files go to dcgeo2/input/dumps/<source>/. A file that already exists in
@@ -31,7 +30,7 @@ from pathlib import Path
 
 from .. import settings
 from ..text import log
-from . import bgp, dump_files, mirror
+from . import bgp, dump_files
 
 ATLAS_INDEX = "https://data-store.ripe.net/datasets/atlas-daily-dumps/"
 CAIDA_PEERINGDB = "https://publicdata.caida.org/datasets/peeringdb/{y}/{m:02d}/"
@@ -391,35 +390,18 @@ def fetch_mlab(dry=False, end: datetime | None = None,
 
 
 # ----------------------------------------------------------------------
-# IPinfo, directly or through the IPinfo snapshot mirror (ingest/mirror.py)
+# IPinfo (needs a download link or a token)
 # ----------------------------------------------------------------------
 def fetch_ipinfo(dry=False) -> Path | None:
-    """Newest IPinfo location snapshot: from DCGEO_IPINFO_URL / IPINFO_TOKEN
-    if set, else the newest *.json.gz in the mirror bucket."""
+    """Newest IPinfo location snapshot from DCGEO_IPINFO_URL / IPINFO_TOKEN.
+    Without either, the newest local ipinfo_location.*.json.gz is used."""
     if IPINFO_URL:
         log("[ipinfo] configured URL")
         name = f"ipinfo_location.{date.today().isoformat()}.json.gz"
         return _download(IPINFO_URL, dump_folder("ipinfo") / name, dry)
-    if mirror.credentials() is None:
-        log(f"[ipinfo] no DCGEO_IPINFO_URL and no mirror credentials at "
-            f"{settings.MIRROR_CREDS} — download it by hand (the newest local "
-            f"ipinfo_location.*.json.gz is used)")
-        return None
-    bucket = settings.MIRROR_IPINFO_BUCKET
-    keys = [k for k, _d, _s in mirror.list_objects(bucket) if k.endswith(".json.gz")]
-    if not keys:
-        raise SystemExit(f"[ipinfo] no *.json.gz in mirror://{bucket}")
-    key = max(keys)                       # names are ISO-dated
-    log(f"[ipinfo] mirror://{bucket}/{key}")
-    target = dump_folder("ipinfo") / Path(key).name
-    local = _already_local(target.name)
-    if local:
-        log(f"    already local: {local}")
-        return local
-    if dry:
-        log(f"    WOULD download mirror://{bucket}/{key}\n      -> {target}")
-        return None
-    return _download(mirror.download_url(f"/{bucket}/{key}"), target, dry)
+    log("[ipinfo] no DCGEO_IPINFO_URL / IPINFO_TOKEN — download it by hand "
+        "(the newest local ipinfo_location.*.json.gz is used)")
+    return None
 
 
 # ----------------------------------------------------------------------

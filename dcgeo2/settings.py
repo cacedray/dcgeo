@@ -4,7 +4,7 @@ Each value can be overridden with the environment variable named next to it,
 so the same code runs on Windows, on a Linux cluster and inside Docker
 without edits. Settings of the external tools live with the code that calls
 them: ZDNS_* in ingest/reverse_dns.py, DCGEO_*_CMD in ingest/parser_tool.py,
-download URLs and credentials in ingest/download.py and ingest/mirror.py.
+download URLs and tokens in ingest/download.py.
 """
 from __future__ import annotations
 
@@ -52,6 +52,7 @@ DB_PATH = _env_path("DCGEO_DB", OUTPUT / "dcgeo.db")    # the flywheel database
 RUNS = _env_path("DCGEO_RUNS", OUTPUT / "runs")         # one folder per run
 CONTEXT = _env_path("DCGEO_CONTEXT", OUTPUT / "context")  # parsed trace files
 CACHE = _env_path("DCGEO_CACHE", OUTPUT / "cache")       # reverse-DNS caches
+BUILDINGS = _env_path("DCGEO_BUILDINGS", OUTPUT / "buildings")  # merged building list
 
 # Folders searched for dump files (one level deep). Several folders are
 # separated with the OS path separator (";" on Windows, ":" on Linux).
@@ -73,9 +74,6 @@ LOCODE = _env_path("DCGEO_LOCODE", REFERENCE_DATA / "unlocode.csv")
 GEONAMES_MIN_POP = _env_int("DCGEO_GEONAMES_MIN_POP", "50000")
 INCLUDE_ALL_AIRPORTS = os.environ.get("DCGEO_ALL_AIRPORTS", "0") == "1"
 
-# the IPinfo snapshot mirror that carries the IPinfo snapshots.
-MIRROR_CREDS = _env_path("DCGEO_MIRROR_CREDS", _DOWNLOADS / "credentials.json")
-MIRROR_IPINFO_BUCKET = os.environ.get("DCGEO_MIRROR_IPINFO", "ipinfo-full")
 
 # M-Lab download window (hours before the newest archive) and parallelism.
 MLAB_HOURS = _env_int("DCGEO_MLAB_HOURS", "24")
@@ -153,6 +151,50 @@ BGP_EXCLUDE_ASNS = _env_asns("DCGEO_BGP_EXCLUDE",
                              "13194,13649,16509,14618,8075,15169,396982")
 # The datacenter step: buildings within this radius of a city claim.
 DC_RADIUS_KM = _env_float("DCGEO_DC_RADIUS_KM", "40")
+# The OSM widening pull searches for the operators of PeeringDB orgs that
+# own at least this many facilities (python -m dcgeo2 buildings fetch --widen).
+WIDEN_MIN_FAC = _env_int("DCGEO_WIDEN_MIN_FAC", "5")
+# Building placement over a stored run (python -m dcgeo2 buildings place):
+# which sources join the PeeringDB replay, whether the low-precision OSM
+# operator-name-match rows count, the document-frequency cap of building
+# name words, the rDNS token gate (tokens agreeing with the AS set on less
+# than MIN_AGREE of at least MIN_N calibration-half hits are switched off),
+# the smallest sample a confidence value is quoted from, and the filters of
+# city_tokens.csv. DCGEO_IXP_PORTS: route-server port table for the check.
+PLACE_OSM = _env_int("DCGEO_PLACE_OSM", "1") == 1
+PLACE_RDNS = _env_int("DCGEO_PLACE_RDNS", "1") == 1
+PLACE_OPNAME = _env_int("DCGEO_PLACE_OPNAME", "0") == 1
+# rDNS site codes whose letters are an IATA metro/airport code ("fra1") and
+# that come without an operator token: measured, but used only when 1.
+PLACE_METRO_CODES = _env_int("DCGEO_PLACE_METRO_CODES", "0") == 1
+PLACE_NAME_MAX_DF = _env_int("DCGEO_PLACE_NAME_MAX_DF", "3")
+PLACE_GATE = _env_int("DCGEO_PLACE_GATE", "1") == 1
+PLACE_GATE_MIN_N = _env_int("DCGEO_PLACE_GATE_MIN_N", "10")
+PLACE_GATE_MIN_AGREE = _env_float("DCGEO_PLACE_GATE_MIN_AGREE", "0.5")
+PLACE_CONF_MIN_N = _env_int("DCGEO_PLACE_CONF_MIN_N", "20")
+PLACE_TOKEN_MIN_N = _env_int("DCGEO_PLACE_TOKEN_MIN_N", "5")
+PLACE_TOKEN_MIN_LIFT = _env_float("DCGEO_PLACE_TOKEN_MIN_LIFT", "5")
+IXP_PORTS = os.environ.get("DCGEO_IXP_PORTS", "")
+# rDNS AS for IPs without a BGP origin: explicit as<N>.<tld> domains, else
+# the origin that >= MIN_SHARE of >= MIN_N of the run's hop IPs under the
+# registered domain have (learned per run, written to domain_as.csv).
+PLACE_RDNS_AS = _env_int("DCGEO_PLACE_RDNS_AS", "1") == 1
+PLACE_DOMAIN_AS_MIN_N = _env_int("DCGEO_PLACE_DOMAIN_AS_MIN_N", "20")
+PLACE_DOMAIN_AS_MIN_SHARE = _env_float("DCGEO_PLACE_DOMAIN_AS_MIN_SHARE", "0.8")
+# Owner-domain hits are not applied when the operator's hostnames in the city
+# carry 2+ distinct PoP codes (its routers are in several sites).
+PLACE_OWNER_POP_GUARD = _env_int("DCGEO_PLACE_OWNER_POP_GUARD", "1") == 1
+# A hostname token counts as a PoP code when its letters are a metro /
+# airport / CLLI code of a place within this many km of the city claim.
+PLACE_POP_KM = _env_float("DCGEO_PLACE_POP_KM", "150")
+# OSM sites owned by the AS's org: 0 = they only place IPs the PeeringDB step
+# could not place (listed apart otherwise); 1 = old behaviour, they join the
+# AS set.
+PLACE_OSM_OWNER_EXTEND = _env_int("DCGEO_PLACE_OSM_OWNER_EXTEND", "0") == 1
+# PoP-code sibling experiment (off): propagate a building within a (domain,
+# city, PoP code) group whose >= MIN_LABELS labelled members agree.
+PLACE_SIBLINGS = _env_int("DCGEO_PLACE_SIBLINGS", "0") == 1
+PLACE_SIB_MIN_LABELS = _env_int("DCGEO_PLACE_SIB_MIN_LABELS", "2")
 # Origin ASNs the datacenter step flags (never drops).
 DC_WATCH_ASNS = _env_asns("DCGEO_DC_WATCH",
                           ",".join(str(a) for a in sorted(BGP_EXCLUDE_ASNS)))

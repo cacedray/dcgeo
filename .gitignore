@@ -2,47 +2,13 @@
 .env
 .env.*
 *.env
-
-# Claude Code (local settings, project state)
-.claude/
+credentials*.json
 
 # Python bytecode cache
 __pycache__/
 *.py[cod]
 
-# campaign/: make_targets.py output (Tranco + zdns cache) and
-# trace_campaign.py warts — big, regenerable, copied into
-# dcgeo/input/dumps/scamper/ when a run reads them
-campaign/targets/
-campaign/run/
-
-# report/: the HTML is written next to its report.json
-report/*.html
-
-# dcgeo's own state and output. The engine writes both; git never sees them.
-#
-#   input/   what the world gave us, re-downloadable: dated
-#            dumps/<source>/ snapshots (~40 GB) and reference_raw/
-#            (GeoNames allCountries.zip alone is 421 MB)
-#   output/  what dcgeo made, re-derivable from input/: the flywheel DB,
-#            one folder per run (<run>.db + -wal/-shm + <run>.truth.db),
-#            frozen bases, Atlas context files, decision tables and
-#            resolution caches. Rebuild with: python -m dcgeo reference
-#            --refresh and python -m dcgeo --db <db> decisions --export
-dcgeo/input/
-dcgeo/output/
-dcgeo/**/*.db
-dcgeo/**/*.db-wal
-dcgeo/**/*.db-shm
-
-# Everything under repo data/ is STATIC reference and is TRACKED on purpose,
-# cities15000.txt (8 MB) and unlocode.csv (7 MB) included: they are published
-# vocabularies the engine reads, they change on a release cadence rather than
-# daily, and a checkout that has them scores the same as this one. DATED
-# snapshots are the opposite case and must never land here — they belong in
-# dcgeo/input/dumps/<source>/, ignored by the dcgeo block above.
-
-# dcgeo2: downloaded inputs and everything a run produces
+# dcgeo2 state and output: downloads, databases, run folders, caches
 dcgeo2/input/
 dcgeo2/output/
 dcgeo2/**/*.db

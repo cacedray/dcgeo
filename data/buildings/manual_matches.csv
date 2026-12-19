@@ -1,0 +1,4 @@
+osm_id,fac_id,note
+w206625800,34,"OSM 'Telehouse North', Coriander Avenue = PDB 'Telehouse - London (Docklands North)', which has no coordinates; identified by name and street by hand in the 2026-12-01 comparison"
+w240952254,1027,"OSM 'Virtus LONDON1' = PDB 'VIRTUS LONDON1 (Enfield)', no coordinates in PDB; hand-identified in the 2026-12-01 comparison"
+w746750722,1315,"OSM 'Colt Shiohama' = PDB 'COLT in Asia Tokyo Data Center 1 (TDC1)', 2-20-1 Shiohama, no coordinates in PDB; hand-identified in the 2026-12-01 comparison"

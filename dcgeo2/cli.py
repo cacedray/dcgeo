@@ -8,6 +8,11 @@
     run [limit]      run on an existing database (--from: on a copy of a run)
     export           write a stored run's decision table as CSV (--doc: the
                      column reference)
+    buildings fetch  OSM datacenter extract via Overpass (--widen: also the
+                     operator-name pull)
+    buildings build  the merged PeeringDB + OSM building list
+    buildings place  replay a stored run's datacenter step with OSM + rDNS
+                     (--base <run folder>)
 
 --db PATH (before the command) selects another state database.
 """
@@ -106,6 +111,35 @@ def cmd_export(args) -> None:
     path = Path(args.out) if args.out else settings.RUNS / run_id / f"{run_id}.decisions.csv"
     n = decision_table.export_csv(conn, run_id, path)
     text.log(f"{n:,} rows -> {path}")
+
+
+def cmd_buildings(args) -> None:
+    from .ingest import dump_files
+    pdb = dump_files.choose_input("peeringdb", args.peeringdb, settings.PEERINGDB)
+    if args.action == "fetch":
+        from .buildings import widen
+        widen.fetch(pdb, args.date, args.widen, args.budget_min * 60, dry=args.dry)
+        return
+    if args.action == "place":
+        cmd_buildings_place(args)
+        return
+    from .buildings import merge
+    if pdb is None:
+        raise SystemExit("no PeeringDB dump found (--peeringdb)")
+    merge.build(pdb, args.date, args.out)
+
+
+def cmd_buildings_place(args) -> None:
+    from .buildings import place
+    if not args.base:
+        raise SystemExit("buildings place needs --base <run folder>")
+    buildings_csv = args.buildings or settings.BUILDINGS / "buildings.csv"
+    if not Path(buildings_csv).exists():
+        raise SystemExit(f"{buildings_csv} not found — run `buildings build` first")
+    placer = place.Placer(args.base, buildings_csv, pdb=args.peeringdb, bgp=args.bgp,
+                          ports=args.ports or settings.IXP_PORTS or None)
+    out = args.out or settings.BUILDINGS / placer.run_id
+    placer.run(Path(out))
 
 
 def _add_run_arguments(parser, independent: bool) -> None:
@@ -209,6 +243,38 @@ def main(argv=None) -> None:
     export.add_argument("--doc", action="store_true",
                         help="regenerate DECISION_TABLE.md and exit")
     export.set_defaults(handler=cmd_export)
+
+    buildings = commands.add_parser(
+        "buildings", help="the merged PeeringDB + OpenStreetMap building list")
+    buildings.add_argument("action", choices=["fetch", "build", "place"],
+                           help="fetch: OSM extract into dumps/osm/; build: the merged "
+                                "list into output/buildings/; place: building placement "
+                                "over a stored run into output/buildings/<run>/")
+    buildings.add_argument("--peeringdb", type=Path, default=None,
+                           help="PeeringDB dump (default: DCGEO_PEERINGDB, else newest)")
+    buildings.add_argument("--date", default=None,
+                           help="OSM extract date YYYY-MM-DD (fetch: default today; "
+                                "build: default newest on disk)")
+    buildings.add_argument("--widen", action="store_true",
+                           help="fetch: also pull untagged objects named after a "
+                                "datacenter operator (marked operator-name-match)")
+    buildings.add_argument("--budget-min", type=float, default=45, dest="budget_min",
+                           help="fetch --widen: wall-clock budget in minutes")
+    buildings.add_argument("--out", type=Path, default=None,
+                           help="build: output folder (default: dcgeo2/output/buildings); "
+                                "place: default dcgeo2/output/buildings/<run id>")
+    buildings.add_argument("--base", type=Path, default=None,
+                           help="place: the stored run folder (read only)")
+    buildings.add_argument("--buildings", type=Path, default=None,
+                           help="place: buildings.csv (default: DCGEO_BUILDINGS/buildings.csv)")
+    buildings.add_argument("--bgp", type=Path, default=None,
+                           help="place: BGP prefix->origin table (default: the run's)")
+    buildings.add_argument("--ports", type=Path, default=None,
+                           help="place: route-server port table for the accuracy check "
+                                "(default: DCGEO_IXP_PORTS)")
+    buildings.add_argument("--dry", action="store_true",
+                           help="fetch: show what would be queried")
+    buildings.set_defaults(handler=cmd_buildings)
 
     args = parser.parse_args(argv)
     args.handler(args)

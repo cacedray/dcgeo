@@ -1,0 +1,28 @@
+alias,operator_key,widen,note
+interxion,digitalrealty,1,brand acquired by Digital Realty (2020); OSM and PeeringDB still use the old name
+telx,digitalrealty,1,brand acquired by Digital Realty (2015)
+teraco,digitalrealty,1,brand acquired by Digital Realty (2022)
+drt,digitalrealty,0,abbreviation used in OSM names
+digitalloudoun,digitalrealty,0,campus name of Digital Realty in Ashburn (key of 'Digital Loudoun Plaza')
+mc,digitalrealty,0,key of 'MC Digital Realty' (Japan joint venture); too short to search for
+デジタル リアルティ,digitalrealty,0,Japanese spelling seen in OSM operator tags (phrase match)
+eshelter,ntt,1,e-shelter acquired by NTT (2018)
+raging,ntt,0,key of 'RagingWire' (NTT); the word alone is too generic to search for
+ragingwire,ntt,1,RagingWire acquired by NTT
+gyron,ntt,1,Gyron acquired by NTT
+netmagic,ntt,1,Netmagic acquired by NTT
+telecity,equinix,1,TelecityGroup acquired by Equinix (2016)
+telecitygroup,equinix,0,see telecity
+centurylink,lumen,1,CenturyLink renamed Lumen (2020)
+level,lumen,0,key of 'Level 3' (Lumen); too generic to search for
+level3,lumen,1,Level 3 acquired by CenturyLink / Lumen
+facebook,meta,0,old company name
+aws,amazon,0,Amazon Web Services abbreviation
+azure,microsoft,0,Microsoft cloud brand
+kddi,telehouse,0,Telehouse is the KDDI datacenter brand
+quality,qts,0,key of 'Quality Technology Services' (QTS)
+zenium,cyrusone,1,Zenium acquired by CyrusOne (2017)
+dupont,vantage,0,key of 'DuPont Fabros' campus names (Vantage); too generic to search for
+cyxtera,centersquare,1,Cyxtera merged into Centersquare (2024)
+evoque,centersquare,1,Evoque merged into Centersquare (2024)
+hibernia,exa,0,Hibernia Networks is now EXA Infrastructure

@@ -1,0 +1,14 @@
+token,operator_key,building_match,use,note
+eqix,equinix,,1,"Equinix stock ticker; seen as eqix / eqixfr5 in router names (city_tokens.csv of run 17-10-2026-indrun-10-47-50: Frankfurt, Zurich, Rio); 484 city IPs"
+eqx,equinix,,1,"Equinix abbreviation (eqxpa3, eqx-am7 ...); 776 city IPs of the 17-10 run, mostly tenants (globalsecurelayer.com, retn.net, as29075.net)"
+eq,equinix,,0,"seen as eq6 / eqam in Amsterdam, but two letters collide with too much; kept off"
+eqam,equinix,,1,"'Equinix Amsterdam' glued (eqam7, eqxam); Amsterdam city_tokens.csv of the 17-10 run"
+inxn,digitalrealty,,1,"Interxion stock ticker (Interxion is Digital Realty); i3d.net / fortunix.net router names"
+nikh,nikhef,,1,"abbreviation of the Nikhef housing building in Amsterdam router names (nikh, nkhf, nkh, nkf in Amsterdam city_tokens.csv of the 17-10 run, 4-11 operators each)"
+nkhf,nikhef,,1,see nikh
+nkh,nikhef,,1,see nikh
+nkf,nikhef,,1,see nikh
+thn,telehouse,(Docklands North),1,"Telehouse North (London); 251 London IPs / 69 operators in city_tokens.csv of the 17-10 run; building-specific"
+thw,telehouse,(Docklands West),1,"Telehouse West (London); 87 London IPs / 17 operators in city_tokens.csv of the 17-10 run; building-specific"
+ths,telehouse,(Docklands South),1,"Telehouse South (London); 12 London IPs / 2 operators; building-specific"
+itx,digitalrealty,,1,"Interxion abbreviation followed by the hall number ('fra-itx7-core-1.cdn77.com' = Interxion FRA7); seen in the Frankfurt rows of the first buildings place run"

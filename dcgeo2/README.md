@@ -64,8 +64,7 @@ same names as in the earlier `dcgeo` package, so a shell set up for one is
 set up for the other.
 
 IPinfo cannot be downloaded without access. Set `DCGEO_IPINFO_URL` (a full
-download link) or `IPINFO_TOKEN`, or put the snapshot mirror credentials
-file at `~/Downloads/credentials.json` (`DCGEO_MIRROR_CREDS`). Otherwise
+download link) or `IPINFO_TOKEN`. Otherwise
 download `ipinfo_location.<date>.json.gz` by hand into
 `dcgeo2/input/dumps/ipinfo/`.
 
@@ -161,6 +160,9 @@ Without `--from`, `run` works on the database given by `--db` (default
 | `run [limit] ...` | run on an existing database, see above |
 | `export [--run ID] [--out F]` | write a stored run's decision table as CSV again; reads `--db` (default the flywheel), so for a run folder use `python -m dcgeo2 --db dcgeo2/output/runs/<run>/<run>.db export` |
 | `export --doc` | regenerate `DECISION_TABLE.md` from the column list in the code |
+| `buildings fetch [--widen] [--date D]` | OpenStreetMap datacenter objects via Overpass into `dumps/osm/` (see section 9) |
+| `buildings build [--peeringdb F] [--date D]` | the merged PeeringDB + OSM building list in `output/buildings/` (see section 9) |
+| `buildings place --base RUN [--ports F] [--out D]` | building placement over a stored run: PeeringDB replay + OSM + rDNS (see section 9.1) |
 
 `python -m dcgeo2 <command> -h` lists every flag. Useful run flags:
 `--dump F` (the Atlas dump), `--use-cache` (indrun: reuse a cached
@@ -259,6 +261,7 @@ dcgeo2/
 │   ├─ trace_set.py       all sources of a run together
 │   ├─ reverse_dns.py     zdns and the resolution cache
 │   ├─ peeringdb.py · bgp.py · references.py    reference tables
+│   ├─ osm.py             OpenStreetMap datacenters via Overpass, parsing
 │   ├─ probe_disks.py     probe coordinates -> disk per IP, anycast flags
 │   ├─ place_tables.py    reading data/reference/*.csv
 │   ├─ place_tables_build.py   building them from GeoNames, UN/LOCODE, OpenTravelData
@@ -275,6 +278,9 @@ dcgeo2/
 │   ├─ facilities.py      ranking the buildings of a locked city
 │   ├─ datacenters.py     city claim -> nearby buildings
 │   └─ run.py             indrun / run, the stage order
+├─ buildings/           the merged PeeringDB + OSM building list (not used by runs)
+│   operators.py · sites.py · merge.py · widen.py
+│   replay.py · lexicon.py · place.py · checks.py · report.py   (buildings place)
 ├─ evaluation/          IPinfo, opened after the claims
 │   truth_db.py · ipinfo.py · grading.py · compare.py
 ├─ export/              what a run writes
@@ -309,11 +315,11 @@ except for the tool and download variables, which sit in the module that uses th
 | inheritance | `DCGEO_NEIGHBOR_DELTA`, `DCGEO_NEIGHBOR_DST_DELTA`, `DCGEO_NEIGHBOR_LOCK_P` |
 | dialect rules | `DCGEO_DIALECT_WEIGHT`, `_MIN_N`, `_PURITY`, `_MIN_ACC`, `_MIN_HOLDOUT`, `_TOKEN_LEN`, `_PLACE_KM`, `_STRUCT_SHARE`, `_STRUCT_MIN_HOSTS` (all prefixed `DCGEO_DIALECT`) |
 | hostname codes | `DCGEO_REGION_MIN_LEN`, `DCGEO_METRO_MIN_RANK`, `DCGEO_ALPHA3_COUNTRY` |
-| buildings | `DCGEO_BGP_EXCLUDE`, `DCGEO_DC_RADIUS_KM`, `DCGEO_DC_WATCH` |
+| buildings | `DCGEO_BGP_EXCLUDE`, `DCGEO_DC_RADIUS_KM`, `DCGEO_DC_WATCH`, `DCGEO_BUILDINGS` (output folder of `buildings build`), `DCGEO_WIDEN_MIN_FAC`, `DCGEO_OVERPASS` (comma-separated Overpass endpoints), `DCGEO_PLACE_*` and `DCGEO_IXP_PORTS` (`buildings place`, section 9.1) |
 | evaluation | `DCGEO_METRO_KM`, `DCGEO_BULK_SHARE`, `DCGEO_BULK_MIN_N` |
 | sources | `DCGEO_MLAB_HOURS`, `DCGEO_MLAB_WORKERS`, `DCGEO_SCAMPER_VANTAGE` ("lat,lon"), `DCGEO_VANTAGE_LAT` / `_LON`, `DCGEO_RIS_RRC` |
 | tools | `ZDNS_CMD`, `ZDNS_NAMESERVERS`, `ZDNS_THREADS`, `ZDNS_RETRIES`, `ZDNS_RETRY_PASSES`, `DCGEO_CONTEXT_CMD`, `DCGEO_EDGES_CMD`, `DCGEO_IPINFO_CMD` |
-| downloads | `DCGEO_IPINFO_URL`, `IPINFO_TOKEN`, `DCGEO_MIRROR_CREDS`, `DCGEO_MIRROR_IPINFO`, `DCGEO_MIRROR_REGION`, `DCGEO_GEONAMES_URL`, `DCGEO_LOCODE_URL` |
+| downloads | `DCGEO_IPINFO_URL`, `IPINFO_TOKEN`, `DCGEO_GEONAMES_URL`, `DCGEO_LOCODE_URL` |
 
 ---
 
@@ -340,3 +346,166 @@ except for the tool and download variables, which sit in the module that uses th
   ```powershell
   $env:DCGEO_CONTEXT_CMD = "none"; $env:DCGEO_EDGES_CMD = "none"; $env:DCGEO_IPINFO_CMD = "none"
   ```
+
+---
+
+## 9. The building list (PeeringDB + OpenStreetMap)
+
+A separate product next to the runs: one list of datacenter buildings from
+PeeringDB and OpenStreetMap. Runs do not read it (the datacenter step still
+uses PeeringDB only).
+
+```powershell
+$env:DCGEO_DUMPS = "dcgeo\input\dumps"
+python -m dcgeo2 buildings fetch --widen --peeringdb $env:DCGEO_DUMPS\peeringdb\peeringdb_2_dump_2026_10_07.json
+python -m dcgeo2 buildings build --peeringdb $env:DCGEO_DUMPS\peeringdb\peeringdb_2_dump_2026_10_07.json
+```
+
+`fetch` asks a public Overpass instance for every object tagged
+`telecom=data_center` or `building=data_center` (one global query, else five
+longitude bands) and stores the raw answer as
+`dumps/osm/osm_datacenters.<date>.tagged.json`, with the query, endpoint,
+fetch time and `timestamp_osm_base` in `<same name>.meta.json`. A date that
+is on disk is never fetched again. `--widen` adds the operator-name pull:
+objects with `building`, `office`, `telecom`, `man_made` or
+`landuse=industrial` that are not tagged as a datacenter but whose name,
+operator, brand or owner is a datacenter operator. The operators are the
+PeeringDB orgs owning at least `DCGEO_WIDEN_MIN_FAC` (5) facilities, minus
+generic words, place names and operators no tagged OSM datacenter uses
+(list with reasons: `output/buildings/widen_operators.csv`). It runs band by
+band within `--budget-min` (45) minutes; its files are
+`osm_datacenters.<date>.opname-<band>.json`. `build` keeps an object of this
+pull only when its own operator key is one of the searched operators and it
+is a building, office, telecom object or industrial area (not an antenna or
+street cabinet); the raw files keep everything. Expect low precision: shops
+and offices of telcos are among them.
+
+`build` writes to `output/buildings/` (`DCGEO_BUILDINGS`):
+
+| file | content |
+|---|---|
+| `buildings.csv` | one row per PeeringDB facility (`pdb:<fac_id>`) and per unmatched OSM site (`osm:<site>`); `source` = `pdb` / `both` / `osm` |
+| `osm_objects.csv` | one row per OSM object: site, country, operator key, matched facilities |
+| `match_pairs.csv` | every OSM object - facility match with distance and rule |
+| `buildings.manifest.json` | inputs, OSM timestamps, thresholds, counts |
+
+Facilities that are one physical building (within 60 m or at the same
+address) keep their own rows and share `group_id`. OSM objects of one
+operator within 300 m form a site (unnamed ones join within 150 m). An OSM
+object is the same building as a facility at the same address, within 75 m
+whatever the names, or within 200 m with a compatible operator or no
+operator name; these rules come from `experiments/dc-datasets/compare`
+(REPORT.md section 8). Added here: an OSM site no rule matched still
+matches a facility of the same operator within 5 km that carries the same
+site code (`name-code`, e.g. "Digital Realty AMS18"), and the hand matches
+in `data/buildings/manual_matches.csv`. Only datacenter-tagged OSM objects
+make a facility `both`; matches from the widening pull are listed apart
+(`opname_*` columns, rows with `osm_kind = operator-name-match`).
+
+
+### 9.1 Building placement over a stored run (`buildings place`)
+
+```powershell
+$env:DCGEO_DUMPS = "dcgeo\input\dumps"
+python -m dcgeo2 buildings place --base dcgeo/output/bases/17-10-2026-indrun-10-47-50 --ports <ixp_ports.csv>
+```
+
+Replays the datacenter step of a stored run and adds two sources: the
+OSM-only sites of `buildings.csv` and the hop's rDNS name. It reads only the
+run's `<run>.decisions.csv` (and its manifest, for the names of the
+PeeringDB and BGP dumps, which it finds in `DCGEO_DUMPS`); the run's `.db`
+is never opened. A few minutes; output in `output/buildings/<run id>/`.
+
+1. **PeeringDB replay** (`buildings/replay.py`): the facility, network,
+   netfac, ixfac, ixp_prefix and gazetteer tables are rebuilt in memory from
+   the run's PeeringDB dump, the BGP table is read into the prefix index, and
+   the unchanged `pipeline/datacenters.py` answers. Every row is compared
+   with the run's `dc_bucket`, `dc_n`, `dc_fac_ids`, `dc_n_near` (section 1
+   of REPORT.md).
+2. **OSM** (`DCGEO_PLACE_OSM`): OSM-only sites within `DCGEO_DC_RADIUS_KM`
+   join the candidate list. One joins the AS set only when its operator key
+   equals the key of the AS's PeeringDB org or network name (`osm-owner`);
+   generic keys (legal forms, places) never link. `operator-name-match` rows
+   count only with `DCGEO_PLACE_OPNAME=1`.
+3. **rDNS** (`DCGEO_PLACE_RDNS`, `buildings/lexicon.py`): the hostname is
+   matched against operator tokens, site codes and distinctive name words of
+   the near buildings (all taken from `buildings.csv`, plus
+   `data/buildings/rdns_tokens.csv`). Kinds: `code+op` (site code and the
+   building's operator, also glued as in `eqixfr5`), `code`, `name`,
+   `operator` (every near building of that operator), `metro-code` (a code
+   whose letters are an IATA metro/airport code, e.g. `fra1`, without an
+   operator: operators number their own PoPs this way; measured, used only
+   with `DCGEO_PLACE_METRO_CODES=1`). `own` = the hostname is under the
+   building operator's own domain.
+4. **Token gate**: rDNS tokens that agree with the AS set on fewer than
+   `DCGEO_PLACE_GATE_MIN_AGREE` (0.5) of at least `DCGEO_PLACE_GATE_MIN_N`
+   (10) hits on the calibration half of the IPs (stable hash split) are
+   switched off (`token_gate.csv`). All accuracy numbers are also given on
+   the holdout half.
+
+The rDNS kinds fall into three groups that are counted apart everywhere:
+`token` (code+op, code, `site-num` = an operator token followed by a number
+such as `eqx8` / `itx7`, matched against the site numbers in the building
+names including ranges like `FRA1-27`; name), `tenant` (`operator`: a third
+party's hostname names the operator) and `owner` (`owner-domain`: the
+hostname is under the operator's own domain - the org-owns-the-building
+prior, circular with the AS link, confidence "unmeasured"; not applied when
+the operator's hostnames in the city carry 2+ PoP codes,
+`DCGEO_PLACE_OWNER_POP_GUARD`). A former brand (`interxion`, `telecity`)
+stands for the near buildings whose names still carry it, when there are
+such.
+
+Evidence classes (`evidence` in `ip_buildings.csv`): `as+token`,
+`as+tenant-op`, `as+owner-domain` (the rDNS set meets the AS set; final =
+the AS buildings in the rDNS buildings; `rdns_vs_as` = narrowed / same),
+`token-vs-as` etc. (disjoint; the AS set is kept), `token` / `tenant-op` /
+`owner-domain` (no AS set, rDNS placed it), `as`, `as-from-rdns` (no BGP
+origin; the AS read from the hostname placed it), `osm-owner` (only OSM
+sites owned by the AS's org placed it; they never join a PeeringDB set
+unless `DCGEO_PLACE_OSM_OWNER_EXTEND=1`, and are listed in `osm_owned_*`),
+`as+sibling` (experiment), `near`, `none`. Building counts are physical
+buildings (`group_id`); `new_n` counts facilities/sites.
+
+rDNS AS (`DCGEO_PLACE_RDNS_AS`): an `as<N>.<tld>` registered domain, else
+the BGP origin that at least `DCGEO_PLACE_DOMAIN_AS_MIN_SHARE` (0.8) of at
+least `DCGEO_PLACE_DOMAIN_AS_MIN_N` (20) of the run's hop IPs under the
+registered domain have (learned per run, `domain_as.csv`). Used for IPs
+without a BGP origin; where it differs from the BGP origin it is only
+reported (`rdns_asn_differs_from_bgp`, `rdns_asn_alt_*`). PoP-code
+siblings (`DCGEO_PLACE_SIBLINGS`, off): within a (domain, city, PoP code)
+group whose labelled members (one building by a token or a one-building
+exchange LAN) agree, the building is offered to the others.
+
+Accuracy checks (`buildings/checks.py`, REPORT.md section 8), all agreement
+rates with Wilson intervals: hide-and-recover (on IPs the AS pins to one
+building, does the rDNS match alone find it; split by kind, own/tenant,
+city, circular = the AS's org runs the building), the rDNS hit inside the
+AS set on `multiple` IPs against chance, route-server port tags
+(`--ports` / `DCGEO_IXP_PORTS`, independent of rDNS; the DE-CIX
+`site-learned` buildings come from PeeringDB votes), and agreement with the
+run's own ranker (`fac_certain`). `confidence` in `ip_buildings.csv` is the
+measured rate of the IP's class (hide-and-recover holdout, non-circular
+cases, for rDNS classes; port tags for the others when they reach
+`DCGEO_PLACE_CONF_MIN_N` IPs); blank = unmeasured.
+
+| file | content |
+|---|---|
+| `ip_buildings.csv` | one row per city IP, sorted by cc, city, operator, hostname: baseline and new bucket, class, counts, confidence, candidate buildings with names and sources, the rDNS match, leftover hostname tokens |
+| `city_tokens.csv` | per city: hostname tokens frequent there and rare elsewhere (count, operators, ASNs, lift), flagged when the city's lexicon already knows them; for finding names the lexicon lacks |
+| `token_gate.csv` | every rDNS token with its calibration agreement and whether it was switched off |
+| `domain_as.csv` | the learned registered domain -> AS table of the run |
+| `owner_domain.csv` | per (domain, city) with owner-domain hits: hostnames, PoP codes, how many the prior would put into one owned building |
+| `summary.json`, `REPORT.md` | funnel over all hop IPs, ablations (pdb / +osm / +rdns / +both), transitions, candidate counts (overall and per city of `data/buildings/report_cities.csv`), narrowing, newly placed, accuracy, examples; watch-ASN rows split out |
+
+`ip_buildings.csv` is sorted by cc, `city_key` (normalised city name; the
+claim's spelling stays in `city`), operator, hostname, so one city is one
+block. It is UTF-8 without BOM like the other CSVs of the repo; in Excel
+open it through Data > From Text/CSV with UTF-8.
+
+Knobs: `DCGEO_PLACE_OSM`, `_RDNS`, `_OPNAME`, `_METRO_CODES`, `_RDNS_AS`,
+`_DOMAIN_AS_MIN_N`, `_DOMAIN_AS_MIN_SHARE`, `_OWNER_POP_GUARD`,
+`_OSM_OWNER_EXTEND`, `_SIBLINGS`, `_SIB_MIN_LABELS`,
+`_NAME_MAX_DF` (3), `_GATE`, `_GATE_MIN_N`, `_GATE_MIN_AGREE`,
+`_CONF_MIN_N` (20), `_TOKEN_MIN_N` (5), `_TOKEN_MIN_LIFT` (5) (all
+`DCGEO_PLACE_*`), `DCGEO_IXP_PORTS`. Tests:
+`python -m unittest discover -s experiments/buildings/tests`.
